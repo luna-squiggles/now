@@ -1,7 +1,8 @@
-// Sends landed flights and meeting totals from this Mac to your /now page.
+// Sends landed flights, and totals for meetings, tabs, dictation and Claude messages, from this Mac to your /now page.
 //   node tools/now/mac/sync.mjs --dry-run   shows counts, sends nothing
 // Settings: ~/.config/now/sync.json, for example
-//   { "url": "https://example.com/now/ingest", "flighty": true, "granolaEmail": "" }
+//   { "url": "https://example.com/now/ingest", "flighty": true, "granolaEmail": "", "tabOrganiser": "" }
+// Dictation and Claude messages are only looked at when their cube is in now/config.json.
 // Secrets are in the Keychain: see the README. NowSync.app passes calendar times in on stdin.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -10,6 +11,9 @@ import { join } from 'node:path';
 import { FLIGHTY, readFlights, sort } from './flighty.mjs';
 import { readNotes } from './granola.mjs';
 import { totals } from './meetings.mjs';
+import { HISTORY, readMessages } from './claude.mjs';
+import { INSIGHTS, readWords } from './dictated.mjs';
+import { readTabs } from './tabs.mjs';
 import { addDays } from '../../../netlify/functions/now-lib/util.mjs';
 
 const dry = process.argv.includes('--dry-run'), folder = join(homedir(), '.config/now');
@@ -19,8 +23,8 @@ const secret = name => {
   try { return execFileSync('/usr/bin/security', ['find-generic-password', '-s', 'now-page', '-a', name, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; }
 };
 const settings = read('sync.json', {});
-const { firstYear = new Date().getFullYear() } = JSON.parse(readFileSync(new URL('../../../now/config.json', import.meta.url), 'utf8'));
-const now = Date.now(), body = {}, problems = [];
+const { firstYear = new Date().getFullYear(), cubes = [] } = JSON.parse(readFileSync(new URL('../../../now/config.json', import.meta.url), 'utf8'));
+const now = Date.now(), timezone = Intl.DateTimeFormat().resolvedOptions().timeZone, body = {}, problems = [];
 const attempt = async (name, f) => { try { await f(); } catch (e) { problems.push(`${name}: ${e.message}`); } };
 
 if (settings.flighty !== false && existsSync(FLIGHTY)) await attempt('flights', () => {
@@ -38,7 +42,14 @@ await attempt('meetings', async () => {
     if (!dry) { mkdirSync(folder, { recursive: true, mode: 0o700 }); writeFileSync(file('granola.json'), JSON.stringify(kept), { mode: 0o600 }); }
     notes = Object.values(kept);
   }
-  if (calendar || key) body.meetings = totals(calendar ?? [], notes, now, Intl.DateTimeFormat().resolvedOptions().timeZone);
+  if (calendar || key) body.meetings = totals(calendar ?? [], notes, now, timezone);
+});
+
+if (cubes.includes('claude') && existsSync(HISTORY)) await attempt('claude', () => { const found = readMessages(now, timezone); if (found) body.claude = found; });
+if (cubes.includes('dictated') && existsSync(INSIGHTS)) await attempt('dictated', () => { body.dictated = readWords(timezone); });
+if (cubes.includes('tabs') && settings.tabOrganiser) await attempt('tabs', async () => {
+  body.tabs = { at: new Date(now).toISOString(), timezone, open: null }; // clears the last number if this fails
+  body.tabs.open = await readTabs(settings.tabOrganiser);
 });
 
 const days = read('days.json', null); // corrections by hand: [{ "from", "to", "countryCode", "city" }]
@@ -46,7 +57,8 @@ if (days) body.days = days;
 const films = read('films.json', null); // films by hand: [{ "title", "year", "watchedOn", "rating" }]
 if (films) body.films = films;
 
-console.log(`flights: ${body.flights?.flights.length ?? 0}${body.flights?.current ? ' and one in the air' : ''}; meetings: ${body.meetings ? 'totals ready' : 'none'}`);
+console.log(`flights: ${body.flights?.flights.length ?? 0}${body.flights?.current ? ' and one in the air' : ''}; meetings: ${body.meetings ? 'totals ready' : 'none'}; tabs: ${body.tabs?.open ?? 'none'}`);
+for (const [key, field] of [['claude', 'messages'], ['dictated', 'words']]) if (body[key]) console.log(`${key}: ${body[key].days.reduce((n, d) => n + d[field], 0)} ${field} since ${body[key].since}`);
 if (!dry && Object.keys(body).length) await attempt('sending', async () => {
   const token = secret('token');
   if (!settings.url?.startsWith('https://') || !token) throw new Error('add the url to sync.json and the token to the Keychain first');

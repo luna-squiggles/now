@@ -14,21 +14,26 @@ const SOURCE = HOME + (sample === null ? 'data.json' : sample === 'flying' ? 'da
 
 const config = {
   name: '', title: '', description: '', homeUrl: '/', palette: 1,
-  palettes: [{ ink: '#1c1857', sky: '#ff48b0', sun: '#ffc21a', land: '#4cc3ee', glass: '#ff8fd0', paper: '#f8f2ea' }],
+  palettes: [{"ink": "#1b1533", "paper": "#f7f5f1", "sky": "#ff8fb0", "sun": "#ffd23d", "land": "#6353dc", "glass": "#ffffff", "wash": [], "cloud": 0, "mark": "land", "stain": 0.95, "body": 0.15, "stains": ["#ff93b4", "#c9dc4f", "#8fd0ee", "#ffa95a", "#bba2f7", "#ffd84a"], "home": 0.4, "map": {"land": ["sun", 1], "route": "land", "port": "sky"}, "peak": {"far": ["sky", 0.35], "face": ["land", 0.45], "shade": ["land", 1]}, "foot": ["sky", "sun"], "tabs": ["sky", "land"]}],
   units: { distance: 'km', temperature: 'C' },
-  cubes: ['flight', 'location', 'weather', 'steps', 'countries', 'days', 'flights', 'music', 'films', 'meetings', 'writing', 'code'],
+  cubes: ['flight', 'location', 'weather', 'steps', 'countries', 'days', 'flights', 'music', 'films', 'meetings', 'writing', 'code', 'tabs', 'centre', 'climbed', 'dictated', 'claude'],
   blogHosts: [], // where links to blog posts may go, such as "blog.example.com"
-  /* The credits at the foot of the page. Each is shown only while its data is. Open-Meteo's licence needs its links kept. */
+  /* The credits at the foot of the page. Each is shown only while its data is. Open-Meteo's and GeoNames's licences need their links kept. */
   sources: [
     { for: 'weather', what: 'Weather', links: [['Open-Meteo', 'https://open-meteo.com/'], ['CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/']] },
     { for: 'flights', what: 'Flights', links: [['Flighty', 'https://flighty.com/']] },
     { for: 'map', what: 'Map', links: [['Natural Earth', 'https://www.naturalearthdata.com/'], ['OurAirports', 'https://ourairports.com/data/']] },
+    { for: 'centre', what: 'Middle of the year', links: [['GeoNames', 'https://www.geonames.org/'], ['CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/']] },
+    { for: 'climbed', what: 'Mountains', links: [['Wikidata', 'https://www.wikidata.org/']] },
     { for: 'steps', what: 'Steps', links: [['Apple Health', 'https://www.apple.com/health/']] },
     { for: 'music', what: 'Music', links: [['Apple Music', 'https://music.apple.com/']] },
     { for: 'films', what: 'Films', links: [['Letterboxd', 'https://letterboxd.com/']] },
-    { for: 'meetings', what: 'Meetings', links: [['Granola', 'https://www.granola.ai/'], ['Apple Calendar', 'https://support.apple.com/guide/calendar/welcome/mac']] },
+    { for: 'meetings', what: 'Meetings', links: [['Apple Calendar', 'https://support.apple.com/guide/calendar/welcome/mac']] },
+    { for: 'granola', what: 'Meeting notes', links: [['Granola', 'https://www.granola.ai/']] }, // only if the data's meetings.sources says so
     { for: 'writing', what: 'Writing', links: [['Substack', 'https://substack.com/']] },
     { for: 'code', what: 'Code', links: [['GitHub', 'https://github.com/']] },
+    { for: 'dictated', what: 'Dictation', links: [['Wispr Flow', 'https://wisprflow.ai/']] },
+    { for: 'claude', what: 'Claude', links: [['Claude Code', 'https://claude.com/claude-code']] },
     { for: 'type', what: 'Type', links: [['Sentient', 'https://www.fontshare.com/fonts/sentient'], ['Familjen Grotesk', 'https://fonts.google.com/specimen/Familjen+Grotesk']] },
   ],
 };
@@ -116,7 +121,7 @@ void main(){
 }`;
 const COPY = NOISE + `uniform sampler2D print; void main(){ gl_FragColor = vec4(texture2D(print, p / size).rgb, 1.); }`;
 /* Pass two. A thick block of clear glass: light bends through its rounded edge, a little more for blue than for red */
-const GLASS = NOISE + `uniform sampler2D print; uniform vec4 box; uniform vec3 tint, paper; uniform float radius, bevel, dpr, body, zoom; uniform vec2 light;
+const GLASS = NOISE + `uniform sampler2D print; uniform vec4 box; uniform vec3 tint, paper; uniform float radius, bevel, dpr, body, zoom, stain; uniform vec2 light;
 float sd(vec2 q){ vec2 h = abs(q) - box.zw + radius; vec2 m = max(h, 0.); return pow(pow(m.x, 2.5) + pow(m.y, 2.5), .4) + min(max(h.x, h.y), 0.) - radius; }
 vec3 see(vec2 s){ return texture2D(print, clamp(s, vec2(0.), size) / size).rgb; }
 void main(){
@@ -128,14 +133,14 @@ void main(){
   vec2 mid = box.xy + q * zoom; vec3 x;
   float r1 = thick * tan(ti - asin(sin(ti)/1.42)), r2 = thick * tan(ti - asin(sin(ti)/1.52)), r3 = thick * tan(ti - asin(sin(ti)/1.64));
   x.r = see(mid - out2*r1).r; x.g = see(mid - out2*r2).g; x.b = see(mid - out2*r3).b;
-  x *= pow(tint, vec3(.16 + 1.15*pow(e, 2.2)));                                   // more glass to get through at the edge, so more colour
+  x *= pow(tint, vec3(stain + 1.15*pow(e, 2.2)));                                   // more glass to get through at the edge, so more colour
   float low = smoothstep(-box.w*.35, box.w*.75, q.y); x = mix(x, min(paper*1.03, 1.), body * (.35 + .65*low) * t); // light pools towards the bottom
   vec2 l = normalize(light - box.xy + .01); vec3 n = normalize(vec3(out2 * s, 1.)), L = normalize(vec3(l * 1.1, .8)), L2 = normalize(vec3(-l * 1.1, .55));
-  float grain = noise(p*1.35), shine = pow(max(dot(n, normalize(L + vec3(0,0,1))), 0.), 34.) * step(.001, e), back = pow(max(dot(n, normalize(L2 + vec3(0,0,1))), 0.), 46.);
+  float grain = noise(p*1.35), shine = pow(max(dot(n, normalize(L + vec3(0,0,1))), 0.), 26.) * step(.001, e), back = pow(max(dot(n, normalize(L2 + vec3(0,0,1))), 0.), 46.);
   shine *= smoothstep(.0, .12, e); back *= smoothstep(.0, .12, e);
   float along = dot(out2, l), rim = smoothstep(2.6, .4, abs(d + 1.5));
-  x += (shine*.62 + back*.3) * (.72 + .56*grain);                                  // the shine is grainy too
-  x = mix(x, vec3(1.), rim * (.22 + .78*pow(abs(along), 1.6)) * (.75 + .4*grain));
+  x += (shine*.44 + back*.22) * (.72 + .56*grain);                                  // the shine is grainy too
+  x = mix(x, vec3(1.), rim * (.32 + .56*pow(abs(along), 1.6)) * (.75 + .4*grain));
   x *= 1. + (grain - .5)*.07; x = mix(x, vec3(1.), step(.985, noise(p*.55 + 70.)) * .4 * t);  // and there are a few bubbles
   gl_FragColor = vec4(x, clamp(.5 - d*dpr, 0., 1.));
 }`;
@@ -183,7 +188,7 @@ const press = {
   show(r, glass) { const gl = this.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, null); if (!this.clip(r, true)) return; gl.disable(gl.BLEND); this.quad(this.use('copy', { up: -1 }), 0, 0, this.W, this.H); gl.enable(gl.BLEND);
     const u = this.use('glass', { up: -1, dpr: this.k, tint: rgb(inkset.glass), paper: rgb(inkset.paper), light: this.light });
     for (const top of [false, true]) { if (top) { this.quad(this.use('words', { up: -1, k: rgb(inkset.ink) }), 0, 0, this.W, this.H); if (!glass.some(g => g.lens)) break; this.use('glass'); }
-      for (const g of glass) if (!!g.lens === top && g.w && g.x < r.x + r.w && g.x + g.w > r.x && g.y < r.y + r.h && g.y + g.h > r.y) { gl.uniform4f(u.box, g.x + g.w / 2, g.y + g.h / 2, g.w / 2, g.h / 2); gl.uniform1f(u.radius, g.r); gl.uniform1f(u.bevel, g.bevel); gl.uniform1f(u.body, g.body); gl.uniform1f(u.zoom, g.zoom); this.quad(u, g.x - 2, g.y - 2, g.w + 4, g.h + 4); } }
+      for (const g of glass) if (!!g.lens === top && g.w && g.x < r.x + r.w && g.x + g.w > r.x && g.y < r.y + r.h && g.y + g.h > r.y) { gl.uniform4f(u.box, g.x + g.w / 2, g.y + g.h / 2, g.w / 2, g.h / 2); gl.uniform1f(u.radius, g.r); gl.uniform1f(u.bevel, g.bevel); gl.uniform1f(u.body, g.body); gl.uniform1f(u.zoom, g.zoom); gl.uniform1f(u.stain, g.lens ? .16 : inkset.stain ?? .16); gl.uniform3fv(u.tint, rgb(g.tint || inkset.glass)); this.quad(u, g.x - 2, g.y - 2, g.w + 4, g.h + 4); } }
   },
 };
 /* The flight that's in the air right now, or null once it has landed */
@@ -202,13 +207,14 @@ function readYears(raw) {
     const countries = list(r.countries).map(c => ({ code: str(c.countryCode, 2).toUpperCase(), name: str(c.country, 60) || str(c.countryCode, 2), days: num(c.days) ?? 0 })).filter(c => codeOK(c.code) && c.days > 0).sort((a, b) => b.days - a.days);
     const days = Array.from({ length: total }, (_, i) => ({ date: iso(start + i * DAY), ahead: i >= elapsed }));
     for (const t of list(r.timeline)) if (isDay(t.from) && isDay(t.to) && codeOK(t.countryCode)) for (let i = Math.max(0, (at(t.from) - start) / DAY), end = Math.min(elapsed - 1, (at(t.to) - start) / DAY); i <= end; i++) { days[i].code = t.countryCode; days[i].city = str(t.city, 60); }
-    out[y] = { days, total, elapsed, countries, known: num(r.daysKnown) ?? days.filter(q => q.code).length, flights: r.flights, names: new Map(countries.map(c => [c.code, c.name])) };
+    out[y] = { days, total, elapsed, countries, known: num(r.daysKnown) ?? days.filter(q => q.code).length, flights: r.flights, centre: r.centre, names: new Map(countries.map(c => [c.code, c.name])) };
   }
   return out;
 }
 /* ---------- Setting: the browser lays the page out, and the press inks what it finds ---------- */
-let W = 0, H = 0, glass = [], years = {}, year = null, paints = [], art = new Map(), base = sheet;
-const SKY = 0, SUN = 1, LAND = 2;
+let W = 0, H = 0, glass = [], years = {}, year = null, paints = [], art = new Map(), base = sheet, live = [];
+const SKY = 0, SUN = 1, LAND = 2, INKS = { sky: SKY, sun: SUN, land: LAND };
+const markInk = () => INKS[inkset.mark || 'sky']; // the ink that charts and marks are printed in
 const boxOf = e => { const a = e.getBoundingClientRect(), b = base.getBoundingClientRect(); return { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height }; };
 const shows = id => config.cubes.includes(id);
 const only1 = (i, t) => `rgb(${[0, 1, 2].map(k => k === i ? Math.round(t * 255) : 0)})`;
@@ -234,10 +240,18 @@ function type(p, R) {
 }
 const draw = r => { const a = new Plate(r, press.k), b = new Plate(r, press.k); for (const f of paints) f(a); type(b, r); return [a.c, b.c]; };
 
-/* Every country gets its own print: one ink, two inks over each other, or a screen of one */
-const FACES = [[[SKY, 1]], [[LAND, 1]], [[SUN, 1]], [[SKY, 1], [LAND, 1]], [[SKY, .42]], [[SUN, 1], [LAND, 1]], [[LAND, .45]], [[SKY, 1], [SUN, 1]], [[SUN, .5], [LAND, .4]], [[SKY, .4], [SUN, 1]]];
+/* Every country gets its own ink and its own mark, so they can be told apart without the colours. Home is the quiet one. */
+const FACES = [['sky', 'tint'], ['land', 'ring'], ['sun', 'solid'], ['land', 'stripe'], ['sun', 'half'], ['land', 'dots'], ['sun', 'ring'], ['land', 'solid'], ['sun', 'stripe'], ['land', 'half']];
 let faceOf = new Map();
-function face(p, code, x, y, s, r = s * .27) { const i = faceOf.get(code) ?? 0; for (const [ink, t] of FACES[i % 10]) p.box(ink, x, y, s, s, r, t); if (i % 20 > 9) p.bare(x + s * .3, y + s * .3, s * .4, s * .4, s * .12); }
+function face(p, code, x, y, s, r = s * .27) {
+  const n = faceOf.get(code) ?? 0, [k, mark] = FACES[n % 10], i = INKS[k], c = p.x; if (mark === 'tint') return p.box(i, x, y, s, s, r, inkset.home ?? .5); if (mark === 'solid') return p.box(i, x, y, s, s, r, 1);
+  if (mark === 'ring') { p.box(i, x, y, s, s, r, 1); return p.bare(x + s * .27, y + s * .27, s * .46, s * .46, s * .14); }
+  c.save(); c.beginPath(); c.roundRect(x, y, s, s, r); c.clip(); p.ink(i, 1);
+  if (mark === 'stripe') { c.lineWidth = s * .19; c.beginPath(); for (let q = -1; q < 2; q += .36) { c.moveTo(x + q * s, y + s * 1.05); c.lineTo(x + (q + 1.1) * s, y - s * .05); } c.stroke(); }
+  else if (mark === 'half') { c.beginPath(); c.moveTo(x + s, y); c.lineTo(x + s, y + s); c.lineTo(x, y + s); c.fill(); }
+  else for (const a of [.2, .5, .8]) for (const b of [.2, .5, .8]) { c.beginPath(); c.arc(x + a * s, y + b * s, s * .115, 0, 7); c.fill(); }
+  c.restore();
+}
 
 /* ---------- First screen ---------- */
 const cube = (id, big, ...lines) => el('section', 'cube glass ' + id, el('p', 'big', big), el('div', 'lines', ...lines.filter(Boolean).map(l => el('p', '', l))));
@@ -254,7 +268,7 @@ function first(d) {
     const F = up.F, who = [str(F.airline, 60), str(F.number, 12)].filter(Boolean).join(' '), what = str(F.aircraft, 60);
     cubes.push(cube('left', span(up.left), 'to go', `${span(up.gone)} in so far`)); if (who || num(F.distanceKm)) cubes.push(cube('plane', num(F.distanceKm) ? dist(F.distanceKm) : str(F.number, 12), who, what));
   }
-  if (T) cubes.push(cube('sky', `${deg(T.tempC)}°`, str(T.summary, 60)));
+  if (T) cubes.push(cube('sky', `${deg(T.tempC)}°`, str(T.summary, 60), num(T.highC) !== null && num(T.lowC) !== null ? `${deg(T.highC)}° high, ${deg(T.lowC)}° low` : ''));
   const y = today().slice(0, 4), Y = years[y], C = Y?.countries.find(c => c.code === L?.countryCode);
   if (shows('days') && C && !late) cubes.push(cube('here', String(C.days), el('span', '', `${C.days === 1 ? 'day' : 'days'} in ${the(C.name)}`, el('span', 'yr', ` in ${y}`)), !up && isDay(L.since) && L.since.slice(0, 10) <= today() && city ? `In ${city} since ${niceDay(L.since)}` : ''));
   if (S) cubes.push(cube('walked', n0(S.n), S.ref === today() ? (S.n === 1 ? 'step today' : 'steps today') : `steps on ${niceDay(S.ref)}`));
@@ -268,9 +282,9 @@ function first(d) {
 /* The sky over the first screen: the sun, with a disc of cloud over it if there's cloud, or the moon if it's night */
 function sky(p, b, T, up) {
   const h = b.h, tall = W < h, R = tall ? W * .37 : Math.min(h * .34, W * .22), x = tall ? W * .68 : W * .76, y = tall ? h * .27 : h * .37, c = num(T?.code) ?? 0, night = T?.isDay === false;
-  const end = root.clientHeight + 4; p.fade(SKY, 0, h, [[0, .05], [.5, .5], [.86, .94], [1, .97]], W); p.fade(SKY, h, end, [[0, .97], [.25, .8], [1, 0]], W);
+  const end = root.clientHeight + 4; for (const [i, stops] of inkset.wash || [['sky', [[0, .05], [.46, .5], [.79, .94], [.92, .97], [.94, .8], [1, 0]]]]) p.fade(INKS[i], 0, end, stops, W);
   if (night) { p.disc(LAND, x, y, R); p.x.globalCompositeOperation = 'multiply'; p.x.fillStyle = '#ff0'; p.x.beginPath(); p.x.arc(x + R * .5, y - R * .28, R * .86, 0, 7); p.x.fill(); return; }
-  p.disc(SUN, x, y, R); if (up || c > 1) { const s = c > 3 || up ? 1 : .7; p.disc(LAND, x - R * 1.12, y + R * .42, R * .62 * s, .98); if (c > 49) p.disc(LAND, x - R * 1.9, y + R * .62, R * .36, .5); }
+  if (inkset.knock) p.bare(x - R + 1.5, y - R + 1.5, 2 * R - 3, 2 * R - 3, R); p.disc(SUN, x, y, R); const C = inkset.cloud ?? .98; if (C && (up || c > 1)) { const s = c > 3 || up ? 1 : .7; p.disc(LAND, x - R * 1.12, y + R * .42, R * .62 * s, C); if (inkset.lap) { const k = p.x; k.save(); k.beginPath(); k.arc(x, y, R, 0, 7); k.clip(); k.globalCompositeOperation = 'multiply'; k.fillStyle = '#ff0'; k.beginPath(); k.arc(x - R * 1.12, y + R * .42, R * .62 * s + 1, 0, 7); k.fill(); p.disc(LAND, x - R * 1.12, y + R * .42, R * .62 * s, inkset.lap); k.restore(); } if (c > 49) p.disc(LAND, x - R * 1.9, y + R * .62, R * .36, C * .5); }
 }
 
 /* ---------- THE YEAR: a row for each month and a cube for each day. ----------
@@ -322,9 +336,9 @@ const YEAR = (() => {
   return { make, set() { if (cal) tell(); }, glass() { if (!cal) return []; G = cells(); lens = lensAt(day); return [lens]; }, forget() { only = null; } };
 })();
 /* The switch between years. The flight map has one too, and they move together */
-function switcher() {
+function switcher(on = year) {
   const names = Object.keys(years); if (names.length < 2) return null; const s = el('div', 'switch'); s.setAttribute('role', 'group'); s.setAttribute('aria-label', 'Year');
-  for (const y of names) { const b = el('button', 'pill' + (y === year ? ' glass' : ''), y); b.type = 'button'; b.setAttribute('aria-pressed', y === year); b.onclick = () => { if (y !== year) turnTo(y, b.closest('section').classList[0]); }; s.append(b); } return s;
+  for (const y of names) { const b = el('button', 'pill' + (y === on ? ' glass' : ''), y); b.type = 'button'; b.setAttribute('aria-pressed', y === on); b.onclick = () => { if (y !== on) turnTo(y, b.closest('section').classList[0]); }; s.append(b); } return s;
 }
 /* ---------- The flight map: land printed in one ink, and every route over it in another ---------- */
 let land = null; // [[x, y, dx, dy...]] in tenths of a degree, from Natural Earth
@@ -346,11 +360,11 @@ function readRoutes(F) {
 }
 /* Fit the map to the routes. A flat map is cut where nobody flew, or where the fewest routes cross, so a Pacific crossing stays whole
    if it can. On a narrow screen, routes that reach round the world go on a round map instead, centred on them: nothing is cut at all. */
-function frame({ ways }, b, pad, narrow) {
-  const pts = ways.flatMap(w => w.line), w = b.w - pad.l - pad.r, h = b.h - pad.t - pad.b, X0 = b.x + pad.l + w / 2, Y0 = b.y + pad.t + h / 2; let west = -170, east = 190, south = -50, north = 72, whole = !pts.length;
+function frame({ ways }, b, pad, narrow, heart) {
+  const pts = ways.flatMap(w => w.line).concat(ways.length && heart ? [[heart.lat, heart.lon]] : []), w = b.w - pad.l - pad.r, h = b.h - pad.t - pad.b, X0 = b.x + pad.l + w / 2, Y0 = b.y + pad.t + h / 2; let west = -170, east = 190, south = -50, north = 72, whole = !pts.length;
   if (pts.length) {
     const cross = new Float64Array(360); for (const r of ways) { const seen = new Set(); for (let i = 1; i < r.line.length; i++) { const p = r.line[i - 1][1], q = r.line[i][1]; for (let x = Math.floor(Math.min(p, q)); x <= Math.max(p, q); x++) seen.add(((x % 360) + 360) % 360); } for (const x of seen) cross[x] += r.n; }
-    const least = Math.min(...cross); let gap = 0, from = 0; for (let i = 0, run = 0; i < 720; i++) { run = cross[i % 360] === least ? run + 1 : 0; if (run > gap && run <= 360) { gap = run; from = i - run + 1; } }
+    if (heart) cross[Math.floor(((heart.lon % 360) + 360) % 360)] += .001; const least = Math.min(...cross); let gap = 0, from = 0; for (let i = 0, run = 0; i < 720; i++) { run = cross[i % 360] === least ? run + 1 : 0; if (run > gap && run <= 360) { gap = run; from = i - run + 1; } }
     if (least) { west = from + gap / 2; east = west + 360; whole = true; } else { west = from + gap; east = from + 360; } south = Math.min(...pts.map(p => p[0])); north = Math.max(...pts.map(p => p[0]));
   }
   if (narrow && pts.length && east - west > 100) {
@@ -362,57 +376,65 @@ function frame({ ways }, b, pad, narrow) {
   const k = north > 66 || south < -50 || east - west > 150 ? .8 : 1, Y = lat => Math.log(Math.tan(Math.PI / 4 + k * lat * RAD / 2)) / k / RAD, z = !pts.length ? b.w / 360 : Math.min((whole ? b.w : w) / Math.max(east - west, 26), h / Math.max(Y(north) - Y(south), 15)), cx = turnOf((west + east) / 2), cy = (Y(south) + Y(north)) / 2, mid = whole ? b.x + b.w / 2 : X0;
   return { turns: [-360, 0, 360], at: (a, o) => [mid + (o - cx) * z, Y0 - (Y(Math.max(-84, a)) - cy) * z], near: o => cx + turnOf(o - cx) };
 }
+/* The map opens on this year, or on the latest one with any flights, so January doesn't start with an empty world. Its switch is its own. */
+const flew = y => readRoutes(years[y]?.flights).ways.length > 0;
+let mapYear = null; // set once a year is picked on the map
 function theMap() {
-  const Y = years[year]; if (!Y || !shows('flights') || !Array.isArray(Y.flights?.routes) || !Object.values(years).some(y => list(y.flights?.routes).length)) return null;
-  const F = Y.flights, R = readRoutes(F), done = Y.elapsed >= Y.total, n = num(F.count) ?? R.ways.reduce((s, w) => s + w.n, 0), e = el('section', 'map'), m = el('div', 'chartmap'), tags = [];
-  e.append(el('div', 'top', el('h2', '', n ? `Where I flew in ${year}` : `No flights in ${year}${done ? '' : ' yet'}`), switcher()), m);
+  const names = Object.keys(years), year = years[mapYear] ? mapYear : names.filter(flew).at(-1), Y = years[year]; if (!Y || !shows('flights') || !Array.isArray(Y.flights?.routes) || !Object.values(years).some(y => list(y.flights?.routes).length)) return null;
+  const F = Y.flights, R = readRoutes(F), C = shows('centre') ? Y.centre : null, mid = num(C?.lat) !== null && num(C?.lon) !== null && Math.abs(C.lat) <= 85 && Math.abs(C.lon) <= 180 ? C : null, done = Y.elapsed >= Y.total, n = num(F.count) ?? R.ways.reduce((s, w) => s + w.n, 0), e = el('section', 'map'), m = el('div', 'chartmap'), tags = [];
+  e.append(el('div', 'top', el('h3', '', n ? `Where I flew in ${year}` : `No flights in ${year}${done ? '' : ' yet'}`), switcher(year)), m);
   if (R.ways.length) { const ul = el('ul', 'sr'); for (const w of [...R.ways].reverse()) { const c = q => R.ports.find(p => p.code === q).city; ul.append(el('li', '', `${c(w.a)} and ${c(w.b)}, ${many(w.n, 'flight')}`)); } m.append(ul); }
   for (const p of R.ports) { const t = el('span', 'tag', p.code); t.setAttribute('aria-hidden', 'true'); tags.push(t); m.append(t); }
-  const facts = n ? [[n0(n), n === 1 ? 'flight' : 'flights'], num(F.distanceKm) ? split(dist(F.distanceKm)) : null, num(F.hoursInAir) ? [n0(F.hoursInAir), 'hours in the air'] : null, num(F.airports) ? [n0(F.airports), F.airports === 1 ? 'airport' : 'airports'] : null].filter(Boolean) : [];
-  if (facts.length) { const c = el('div', 'cubes', ...facts.map(([a, l]) => cube('fact', a, l))); c.style.setProperty('--n', facts.length); c.dataset.n = facts.length; e.append(c); } else e.classList.add('empty');
-  let M = null; const small = () => W < 620;
+  const facts = n ? [[n0(n), n === 1 ? 'flight' : 'flights'], num(F.distanceKm) ? split(dist(F.distanceKm)) : null, num(F.hoursInAir) ? [n0(F.hoursInAir), 'hours in the air'] : null, !mid && num(F.airports) ? [n0(F.airports), F.airports === 1 ? 'airport' : 'airports'] : null].filter(Boolean) : [];
+  const where = mid && (str(mid.place, 60) || `${Math.abs(mid.lat)}° ${mid.lat < 0 ? 'S' : 'N'}, ${Math.abs(mid.lon)}° ${mid.lon < 0 ? 'W' : 'E'}`); if (where) facts.push([where[0].toUpperCase() + where.slice(1), `the middle of my ${year}`, 'song']);
+  if (facts.length) { const c = el('div', 'cubes', ...facts.map(([a, l, k]) => cube(k || 'fact', a, l))); c.style.setProperty('--n', facts.length); c.dataset.n = facts.length; e.append(c); } if (!R.ways.length) e.classList.add('empty');
+  let M = null, bead = null; const small = () => W < 620;
   /* Airport codes go beside their marks, busiest first, off the routes if there's room, and one that would cover another is left off */
   e.set = () => {
-    const b = boxOf(m); M = frame(R, { x: 0, y: b.y, w: W, h: b.h }, small() ? { l: 34, r: 34, t: 30, b: 34 } : { l: 90, r: 90, t: 40, b: 60 }, small());
+    const b = boxOf(m); M = frame(R, { x: 0, y: b.y, w: W, h: b.h }, small() ? { l: 34, r: 34, t: 30, b: 34 } : { l: 90, r: 90, t: 40, b: 60 }, small(), mid); if (mid) { const [x, y] = M.at(mid.lat, M.near(mid.lon)), z = small() ? 20 : 30; bead = { x: x - z / 2, y: y - z / 2, w: z, h: z, r: z * .32, bevel: z * .3, body: .1, zoom: 1, like: e.querySelector('.cube:last-child') }; } // the same glass as the cube that names it
     const ink = []; for (const w of R.ways) for (const turn of M.turns) w.line.forEach(([lat, lon], i) => { if (!i) return; const c = M.at(lat, lon + turn), a = M.at(w.line[i - 1][0], w.line[i - 1][1] + turn), n = Math.min(60, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / 5)); for (let k = 0; k < n; k++) ink.push([a[0] + (c[0] - a[0]) * k / n, a[1] + (c[1] - a[1]) * k / n]); });
-    const under = q => ink.filter(([x, y]) => x > q[0] && x < q[0] + q[2] && y > q[1] && y < q[1] + q[3]).length, taken = R.ports.map(p => { const s = mark(p); [p.x, p.y] = M.at(p.lat, M.near(p.lon)); return [p.x - s / 2, p.y - s / 2, s, s]; }), hits = (a, c) => a[0] < c[0] + c[2] && a[0] + a[2] > c[0] && a[1] < c[1] + c[3] && a[1] + a[3] > c[1];
-    R.ports.forEach((p, i) => { const t = tags[i]; t.hidden = false; const w = t.offsetWidth, h = t.offsetHeight, s = mark(p) / 2 + 5, spot = [[p.x + s, p.y - h / 2], [p.x - s - w, p.y - h / 2], [p.x - w / 2, p.y - s - h], [p.x - w / 2, p.y + s]].map(([x, y]) => [x, y, w, h]).filter(q => q[0] > 6 && q[0] + w < W - 6 && q[1] > b.y && !taken.some((c, j) => j !== i && hits(q, c))).map(q => [under(q), q]).sort((a, c) => a[0] - c[0])[0]?.[1];
+    const under = q => ink.filter(([x, y]) => x > q[0] && x < q[0] + q[2] && y > q[1] && y < q[1] + q[3]).length, taken = R.ports.map(p => { const s = mark(p); [p.x, p.y] = M.at(p.lat, M.near(p.lon)); return [p.x - s / 2, p.y - s / 2, s, s]; }).concat(bead ? [[bead.x, bead.y, bead.w, bead.h]] : []), hits = (a, c) => a[0] < c[0] + c[2] && a[0] + a[2] > c[0] && a[1] < c[1] + c[3] && a[1] + a[3] > c[1];
+    R.ports.forEach((p, i) => { const t = tags[i]; t.hidden = false; const w = t.offsetWidth, h = t.offsetHeight, s = mark(p) / 2 + 5, spot = [[p.x + s, p.y - h / 2], [p.x - s - w, p.y - h / 2], [p.x - w / 2, p.y - s - h], [p.x - w / 2, p.y + s], [p.x + s * .4, p.y - s - h * .7], [p.x - s * .4 - w, p.y - s - h * .7], [p.x + s * .4, p.y + s - h * .3], [p.x - s * .4 - w, p.y + s - h * .3]].map(([x, y]) => [x, y, w, h]).filter(q => q[0] > 6 && q[0] + w < W - 6 && q[1] > b.y && !taken.some((c, j) => j !== i && hits(q, c))).map(q => [under(q), q]).sort((a, c) => a[0] - c[0])[0]?.[1];
       if (!spot) { t.hidden = true; return; } taken.push(spot); t.style.left = spot[0] - b.x + 'px'; t.style.top = spot[1] - b.y + 'px'; });
   };
+  e.glass = () => bead ? [bead] : []; live.push(e);
   const mark = p => (small() ? 9 : 13) + Math.min(small() ? 5 : 9, Math.sqrt(p.n - 1) * 2.4);
   paints.push(p => {
     if (!M) return; const a = boxOf(m), B = boxOf(e), top = a.y - 8, bottom = B.y + B.h, x = p.x; x.save(); x.beginPath(); x.rect(0, top, W, bottom - top); x.clip();
-    if (land) { p.ink(LAND, 1); x.beginPath(); for (const r of land) for (const turn of M.turns) { let lon = 0, lat = 0, lo = 1e9, hi = -1e9; const q = []; for (let i = 0; i < r.length; i += 2) { lon += r[i]; lat += r[i + 1]; const c = M.at(lat / 10, lon / 10 + turn); lo = Math.min(lo, c[0]); hi = Math.max(hi, c[0]); q.push(c); } if (hi < 0 || lo > W) continue; q.forEach((c, i) => x[i ? 'lineTo' : 'moveTo'](...c)); x.closePath(); } x.fill('evenodd');
+    const { land: [ground, tone], route, port } = { land: ['land', 1], route: 'sky', port: 'sun', ...inkset.map };
+    if (land) { p.ink(INKS[ground], tone); x.beginPath(); for (const r of land) for (const turn of M.turns) { let lon = 0, lat = 0, lo = 1e9, hi = -1e9; const q = []; for (let i = 0; i < r.length; i += 2) { lon += r[i]; lat += r[i + 1]; const c = M.at(lat / 10, lon / 10 + turn); lo = Math.min(lo, c[0]); hi = Math.max(hi, c[0]); q.push(c); } if (hi < 0 || lo > W) continue; q.forEach((c, i) => x[i ? 'lineTo' : 'moveTo'](...c)); x.closePath(); } x.fill('evenodd');
       x.globalCompositeOperation = 'multiply'; const f = x.createLinearGradient(0, top, 0, bottom), d = Math.min(.2, 70 / (bottom - top)); f.addColorStop(0, '#000'); f.addColorStop(d, '#fff'); f.addColorStop(1 - d, '#fff'); f.addColorStop(1, '#000'); x.fillStyle = f; x.fillRect(0, top, W, bottom - top); }
-    x.lineCap = x.lineJoin = 'round'; for (const w of R.ways) { p.ink(SKY, 1); x.lineWidth = (small() ? 2.6 : 3.4) + Math.min(small() ? 5 : 8, Math.sqrt(w.n - 1) * (small() ? 1.5 : 2.4)); x.beginPath(); for (const turn of M.turns) w.line.forEach(([lat, lon], i) => x[i ? 'lineTo' : 'moveTo'](...M.at(lat, lon + turn))); x.stroke(); }
-    for (const q of [...R.ports].reverse()) { const s = mark(q), g = small() ? 1.5 : 2.5; p.bare(q.x - s / 2 - g, q.y - s / 2 - g, s + 2 * g, s + 2 * g, s * .4); p.box(SUN, q.x - s / 2, q.y - s / 2, s, s, s * .3); p.box(SKY, q.x - s / 2, q.y - s / 2, s, s, s * .3); }
+    x.lineCap = x.lineJoin = 'round'; for (const w of R.ways) { p.ink(INKS[route], 1); x.lineWidth = (small() ? 2.6 : 3.4) + Math.min(small() ? 5 : 8, Math.sqrt(w.n - 1) * (small() ? 1.5 : 2.4)); x.beginPath(); for (const turn of M.turns) w.line.forEach(([lat, lon], i) => x[i ? 'lineTo' : 'moveTo'](...M.at(lat, lon + turn))); x.stroke(); }
+    for (const q of [...R.ports].reverse()) { const s = mark(q), g = small() ? 1.5 : 2.5; p.bare(q.x - s / 2 - g, q.y - s / 2 - g, s + 2 * g, s + 2 * g, s * .4); p.box(INKS[port], q.x - s / 2, q.y - s / 2, s, s, s * .3); p.box(INKS[route], q.x - s / 2, q.y - s / 2, s, s, s * .3); }
     x.restore();
   });
   if (!land) json(HOME + 'assets/land.json').then(d => { if (Array.isArray(d)) { land = d; if (e.isConnected) again([e]); } }).catch(() => {});
   return e;
 }
 const split = s => { const i = s.lastIndexOf(' '); return [s.slice(0, i), s.slice(i + 1)]; };
-/* ---------- More of everything, on glass ---------- */
+/* ---------- Moving, making and taking in. A few of these are given room; the rest are a number and a few words ---------- */
 /* Pictures in the glass are cut out of whatever's under them, so their ink stays clean */
-const chip = (p, x, y, w, h, t = 1, i = SKY) => { const r = Math.min(w, h) * .27; p.bare(x, y, w, h, r); p.box(i, x, y, w, h, r, t); };
-const slab = (id, title, ...kids) => el('section', 'slab glass ' + id, el('h2', '', title), ...kids);
+const chip = (p, x, y, w, h, t = 1, i = markInk()) => { const r = Math.min(w, h) * .27; p.bare(x, y, w, h, r); p.box(i, x, y, w, h, r, t); };
+const slab = (id, title, ...kids) => el('section', 'slab glass ' + id, el('h3', '', title), ...kids);
 /* Numbers first, each with a word or two. The first row is the largest, the next is a step down. */
 const stats = (...rows) => rows.map(r => r.filter(s => s && s[0] !== null)).filter(r => r.length).map((r, i) => el('div', i ? 'stats next' : 'stats', ...r.map(([n, l]) => el('p', '', el('span', 'big', String(n)), ' ', el('span', '', l)))));
 const month = ref => `in ${inUTC(ref, { month: 'long' })}`;
 /* A column for each day, with its number under it */
 function columns(rows, unit, label, tell) {
   const pic = el('div', 'pic chart', ...rows.map(([d, v]) => el('span', '', el('b', '', label(v)), el('br'), inUTC(d, { weekday: 'short' })))), top = Math.max(1, ...rows.map(r => r[1])); pic.setAttribute('role', 'img'); pic.setAttribute('aria-label', rows.map(([d, v]) => `${niceDay(d)}, ${tell(v)}`).join('. '));
-  paints.push(p => { const b = boxOf(pic); [...pic.children].forEach((c, i) => { const q = boxOf(c), high = b.h - q.h - 6, s = Math.min(q.w * .92, high / Math.max(3, top / unit)), g = s * .05, x = q.x + (q.w - s) / 2; if (!rows[i][1]) return p.box(SKY, q.x + q.w / 2 - 3, b.y + high - 6, 6, 6, 2); for (let k = 0, left = rows[i][1] / unit; left > .1 || (!k && left > 0); k++, left--) { const h = Math.max(3, (s - 2 * g) * Math.min(1, left)); chip(p, x + g, b.y + high - k * s - g - h, s - 2 * g, h); } }); });
+  paints.push(p => { const b = boxOf(pic); [...pic.children].forEach((c, i) => { const q = boxOf(c), high = b.h - q.h - 6, s = Math.min(q.w * .92, high / Math.max(3, top / unit)), g = s * .05, x = q.x + (q.w - s) / 2; if (!rows[i][1]) return p.box(markInk(), q.x + q.w / 2 - 3, b.y + high - 6, 6, 6, 2); for (let k = 0, left = rows[i][1] / unit; left > .1 || (!k && left > 0); k++, left--) { const h = Math.max(3, (s - 2 * g) * Math.min(1, left)); chip(p, x + g, b.y + high - k * s - g - h, s - 2 * g, h); } }); });
   return pic;
 }
-const MORE = {
-  weather(d) {
-    const T = weatherNow(d); if (!T) return null; const hi = num(T.highC), lo = num(T.lowC), f = num(T.feelsLikeC), hm = /^\d\d:\d\d$/, sun = hm.test(T.sunrise) && hm.test(T.sunset); let pic = null;
-    if (!sun && f === null && hi === null) return null;
-    if (sun) { pic = el('div', 'pic arc', el('span', '', el('b', '', T.sunrise), el('br'), 'sunrise'), el('span', '', el('b', '', T.sunset), el('br'), 'sunset'));
-      paints.push(p => { const q = boxOf(pic), h = q.h - boxOf(pic.firstElementChild).h - 8, min = t => +t.slice(0, 2) * 60 + +t.slice(3), a = min(T.sunrise), b = min(T.sunset), now = (min(clock()) - a) / (b - a), n = 17, z = Math.min(q.w / n * .74, h * .2); for (let i = 0; i < n; i++) { const t = i / (n - 1); chip(p, q.x + t * (q.w - z), q.y + (h - z) * (1 - Math.sin(t * Math.PI)), z, z, t <= now ? 1 : .3); } }); }
-    return slab('weather', 'Weather', pic, ...stats([hi !== null && [`${deg(hi)}°`, 'high'], lo !== null && [`${deg(lo)}°`, 'low'], f !== null && [`${deg(f)}°`, 'feels like']]));
-  },
+/* Totals for the week, month and year, with what to call each. If counting began partway through one, it says since when. */
+function periods(T, since) {
+  const ref = today(), from = isDay(since) ? since.slice(0, 10) : '', wk = iso(at(ref) - ((new Date(at(ref)).getUTCDay() + 6) % 7) * DAY);
+  return [[num(T?.week), 'this week', wk], [num(T?.month), month(ref), ref.slice(0, 7) + '-01'], [num(T?.year), `in ${ref.slice(0, 4)}`, ref.slice(0, 4) + '-01-01']].filter(v => v[0] !== null).map(([v, l, start]) => [v, from > start ? `since ${niceDay(from)}` : l]).filter((v, i, a) => a.findIndex(q => q[0] === v[0]) === i);
+}
+/* One number to show. A count that began partway through is given whole, with the day it began; otherwise the shortest time with anything in it. */
+function tally(T, since) {
+  const all = periods(T, since).filter(v => v[0] > 0), part = all.filter(v => v[1].startsWith('since ')); return part.at(-1) || all[0];
+}
+const PART = {
   steps(d) {
     const S = d.steps; if (!S) return null; const ref = dayOf(S.asOf) || today(), wk = list(S.week?.days).filter(x => isDay(x.date) && num(x.steps) !== null).slice(-7), mean = v => num(v?.dailyAverage) || null, w = mean(S.week), rest = toDate(ref, S.month, S.year, mean); if (wk.length < 2 && !w && !rest.length) return null;
     const top = Math.max(1, ...wk.map(w => w.steps)), unit = [500, 1000, 2000, 2500, 5000, 10000, 20000].find(v => top / v <= 5) || 50000;
@@ -425,31 +447,21 @@ const MORE = {
     return slab('flights', `I last flew from ${a} to ${z}`, pic, el('p', 'by', [isDay(F.date) ? niceDay(F.date) : '', [str(F.airline, 60), str(F.number, 12)].filter(Boolean).join(' '), str(F.aircraft, 60).replaceAll(' ', '\u00a0')].filter(Boolean).join(', ')), ...stats([km && split(dist(km))], [min && [span(min), 'in the air'], late !== null && (Math.abs(late) > 4 ? [`${n0(Math.abs(late))} min`, late > 0 ? 'late' : 'early'] : ['On time', 'landing'])]));
   },
   music(d) {
-    const M = track(d), H = d.music?.hours, tops = list(d.music?.topArtists).map(a => [str(a.name, 60), num(a.plays)]).filter(a => a[0]).slice(0, 4), out = [];
-    if (M) { const pic = el('div', 'pic cover'), box = el('i'); pic.append(box); const src = safe(M.artworkUrl, 'art'); if (src) photo(src);
-      paints.push(p => { const q = boxOf(box), s = q.w, im = art.get(src); if (im) return halftone(p, im, q, 14); p.bare(q.x, q.y, s, s, s * .24); for (const [i, k] of [[SKY, 1], [SUN, .68], [SKY, .36]]) { if (k < 1) p.bare(q.x + s * (1 - k) / 2, q.y + s * (1 - k) / 2, s * k, s * k, s * k * .24); p.box(i, q.x + s * (1 - k) / 2, q.y + s * (1 - k) / 2, s * k, s * k, s * k * .24); } });
-      out.push(slab('music', linked(M.title, safe(M.url, 'music')), pic, el('p', '', M.by ? `by ${M.by}` : ''), el('p', '', M.live ? "I'm playing this now" : `I last played this${old(M.when) ? ` on ${niceDay(M.when)}` : ''}`))); }
-    /* Counting may have begun partway through a week, month or year, and then it says since when */
-    const ref = today(), since = isDay(H?.since) ? H.since.slice(0, 10) : '', from = (l, start) => since > start ? `since ${niceDay(since)}` : l, wk = iso(at(ref) - ((new Date(at(ref)).getUTCDay() + 6) % 7) * DAY);
-    const h = [[num(H?.week), from('this week', wk)], [num(H?.month), from(month(ref), ref.slice(0, 7) + '-01')], [num(H?.year), from(`in ${ref.slice(0, 4)}`, ref.slice(0, 4) + '-01-01')]].filter(v => v[0] !== null).filter((v, i, a) => a.findIndex(q => q[0] === v[0]) === i), unit = v => v === 1 ? 'hour' : 'hours';
-    if (h.length || tops.length) out.push(slab('hours', 'Music I played', tops.length ? el('ul', '', ...tops.map(([n, p]) => el('li', '', el('span', '', n), p ? el('span', 'n', many(p, 'play')) : null))) : null, ...stats([h[0] && [n1(h[0][0]), `${unit(h[0][0])} ${h[0][1]}`]], h.slice(1).map(v => [n1(v[0]), `${unit(v[0])} ${v[1]}`]))));
-    return out;
+    const M = track(d), tops = list(d.music?.topArtists).map(a => [str(a.name, 60), num(a.plays)]).filter(a => a[0]).slice(0, 3), h = periods(d.music?.hours, d.music?.hours?.since), unit = v => v === 1 ? 'hour' : 'hours'; if (!shows('music') || (!M && !tops.length && !h.length)) return null; let pic = null;
+    if (M) { const box = el('i'), src = safe(M.artworkUrl, 'art'); if (src) photo(src); pic = el('div', 'cover', box, el('div', '', el('p', '', M.live ? "I'm playing" : `I last played${old(M.when) ? `, on ${niceDay(M.when)}` : ''}`), el('p', 'name' + (M.title.length > 30 ? ' long' : ''), linked(M.title, safe(M.url, 'music'))), M.by ? el('p', '', `by ${M.by}`) : null));
+      paints.push(p => { const q = boxOf(box), s = q.w, im = art.get(src); if (im) return halftone(p, im, q, 14); const m = markInk(), o = m === SUN ? LAND : SUN; p.bare(q.x, q.y, s, s, s * .24); for (const [i, k] of [[m, 1], [o, .68], [m, .36]]) { if (k < 1) p.bare(q.x + s * (1 - k) / 2, q.y + s * (1 - k) / 2, s * k, s * k, s * k * .24); p.box(i, q.x + s * (1 - k) / 2, q.y + s * (1 - k) / 2, s * k, s * k, s * k * .24); } }); }
+    return slab('music', 'Music', pic, tops.length ? el('ul', '', ...tops.map(([n, p]) => el('li', '', el('span', '', n), p ? el('span', 'n', many(p, 'play')) : null))) : null, ...stats(h.slice(0, 2).map(v => [n1(v[0]), `${unit(v[0])} ${v[1]}`])));
   },
   films(d) {
     const F = d.films, seen = list(F?.recent).filter(f => str(f.title)).slice(0, 4), count = num(F?.yearCount); if (!seen.length && !count) return null;
     const shots = seen.map(f => safe(f.posterUrl, 'poster')).filter(Boolean); shots.forEach(photo); const ready = shots.filter(s => art.get(s)); let row = null;
     if (ready.length) { row = el('div', 'pic posters', ...ready.map(() => el('i'))); paints.push(p => [...row.children].forEach((c, i) => halftone(p, art.get(ready[i]), boxOf(c), 8))); }
-    const ul = el('ul', '', ...seen.map(f => { const r = num(f.rating), li = el('li', '', el('span', '', linked(str(f.title, 90), safe(f.url, 'film')))); if (r > 0 && r <= 5) { const i = el('i'); i.setAttribute('role', 'img'); i.setAttribute('aria-label', `${n1(r)} out of 5`); li.append(i); paints.push(p => { const q = boxOf(i), s = q.w / 5, z = s * .84; for (let k = 0; k < 5; k++) { const w = Math.min(1, r - k); if (w > .2) chip(p, q.x + k * s, q.y + (q.h - z) / 2, z * w, z); else p.box(SKY, q.x + k * s + z * .36, q.y + q.h / 2 - z * .14, z * .28, z * .28, z * .08); } }); } return li; }));
+    const ul = el('ul', '', ...seen.map(f => { const r = num(f.rating), li = el('li', '', el('span', '', linked(str(f.title, 90), safe(f.url, 'film')))); if (r > 0 && r <= 5) { const i = el('i'); i.setAttribute('role', 'img'); i.setAttribute('aria-label', `${n1(r)} out of 5`); li.append(i); paints.push(p => { const q = boxOf(i), s = q.w / 5, z = s * .84; for (let k = 0; k < 5; k++) { const w = Math.min(1, r - k); if (w > .2) chip(p, q.x + k * s, q.y + (q.h - z) / 2, z * w, z); else p.box(markInk(), q.x + k * s + z * .36, q.y + q.h / 2 - z * .14, z * .28, z * .28, z * .08); } }); } return li; }));
     return slab('films', 'Films I watched', row, seen.length ? ul : null, ...stats([count && [n0(count), `${count === 1 ? 'film' : 'films'} in ${today().slice(0, 4)}`]]));
   },
-  meetings(d) {
-    const M = d.meetings, ok = v => num(v?.count) !== null, wk = ok(M?.week) ? M.week : null; if (!M || ![M.week, M.month, M.year].some(ok)) return null; const ref = dayOf(M.updatedAt) || today(); let pic = null;
-    const pair = (v, l) => [[n0(v.count), `${v.count === 1 ? 'meeting' : 'meetings'} ${l}`], num(v.hours) !== null && [n1(v.hours), v.hours === 1 ? 'hour' : 'hours']], rest = toDate(ref, M.month, M.year, v => ok(v) ? `${v.count} ${num(v.hours)}` : null);
-    if (wk && wk.count > 0 && wk.count <= 60) { pic = el('div', 'pic'); paints.push(p => { const q = boxOf(pic), n = Math.round(wk.count); let c = 1; while (Math.ceil(n / c) * (q.w / c) > q.h || q.w / c > 64) c++; const s = q.w / c; for (let i = 0; i < n; i++) chip(p, q.x + (i % c) * s, q.y + Math.floor(i / c) * s, s * .88, s * .88); }); }
-    return slab('meetings', 'Meetings', pic, ...stats(wk && pair(wk, old(ref) ? `in the week to ${niceDay(ref)}` : 'this week') || [], ...rest.map(([l, v]) => pair(v, l))));
-  },
   writing(d) {
-    const P = d.writing, t = str(P?.title, 200); if (!t) return null; const e = slab('writing', 'My latest post', el('p', 'post' + (t.length > 70 ? ' long' : ''), linked(t, safe(P.url, 'blog'))), el('p', 'by', [isDay(P.publishedOn) ? niceDay(P.publishedOn) : '', str(P.publication, 100)].filter(Boolean).join(', '))); return e;
+    const P = d.writing, t = str(P?.title, 200), w = [[num(P?.words?.month), month(today())], [num(P?.words?.year), `in ${today().slice(0, 4)}`]].filter(v => v[0]).filter((v, i, a) => a.findIndex(q => q[0] === v[0]) === i); if (!shows('writing') || (!t && !w.length)) return null;
+    return slab('writing', t ? 'My latest post' : 'Writing', t ? el('p', 'post' + (t.length > 60 ? ' long' : ''), linked(t, safe(P.url, 'blog'))) : null, t ? el('p', 'by', [isDay(P.publishedOn) ? niceDay(P.publishedOn) : '', str(P.publication, 100)].filter(Boolean).join(', ')) : null, ...stats(w.map(([v, l]) => [n0(v), `${v === 1 ? 'word' : 'words'} published ${l}`])));
   },
   code(d) {
     const C = d.code; if (!C) return null; const days = list(C.days).filter(x => isDay(x.date) && num(x.count) !== null).slice(-7), ref = days.at(-1)?.date || today(), rest = toDate(ref, C.month, C.year, num), w = num(C.week); if (w === null && !rest.length) return null;
@@ -457,6 +469,54 @@ const MORE = {
     return slab('code', 'GitHub contributions', days.length > 1 ? columns(days.map(x => [x.date, x.count]), unit, n0, v => many(v, 'contribution')) : null, ...stats([w !== null && [n0(w), 'this week']], rest.map(([l, v]) => [n0(v), l])));
   },
 };
+/* The climb: a mountain of the height it matches, with a block of glass on its side at the height reached. The number stands at that height too. */
+function mountain(d) {
+  const C = d.climbed, v = [[num(C?.metres?.year), `in ${today().slice(0, 4)}`], [num(C?.metres?.month), month(today())]].find(q => q[0]); if (!shows('climbed') || !v) return null;
+  const peak = str(C.peak?.name, 60) && num(C.peak?.metres) > 0 ? C.peak : null, up = /^mi/.test(config.units.distance) ? [3.28084, 'feet'] : [1, 'metres'], high = m => n0(m * up[0]), part = peak ? Math.max(.06, Math.min(1, v[0] / peak.metres)) : 1, tall = peak ? 1 : .34;
+  const n = el('p', 'giant', high(v[0])), l = el('p', '', `${up[1]} climbed ${v[1]}`), words = el('div', 'height', el('p', 'about', 'About'), n, l), top = peak ? el('p', 'peak', el('span', '', str(peak.name, 60)), el('br'), `${high(peak.metres)} ${up[1]}`) : null, e = el('section', 'mountain', words, top); let K = null, bead = null;
+  const small = () => W < 620;
+  e.set = () => {
+    const b = boxOf(e), x = small() ? W * .56 : W * .7, foot = b.y + b.h, head = b.y + (small() ? 300 : 140), H1 = (foot - head) * tall, y = foot - H1; K = { b, x, y, foot, L: small() ? W * .72 : W * .4, R: small() ? W * .6 : W * .36, H1 };
+    const z = small() ? 54 : 92, q = part * .985, cx = x - K.L * (1 - q) * .97, cy = foot - H1 * q; bead = { x: cx - z / 2, y: cy - z * .72, w: z, h: z, r: z * .3, bevel: z * .3, body: .1, zoom: .85 };
+    if (top) { top.style.left = Math.min(x + (small() ? 34 : 64), W - 16 - top.offsetWidth) - b.x + 'px'; const t = y - b.y - 26; top.style.top = (parseFloat(top.style.left) + b.x < bead.x + z + 8 ? Math.min(t, bead.y - b.y - top.offsetHeight - 10) : t) + 'px'; }
+    if (!small()) { const h = words.offsetHeight; words.style.top = Math.max(0, Math.min(b.h - h - 40, cy - b.y - n.offsetTop - n.offsetHeight * .55)) + 'px'; } else words.style.top = '0px';
+  };
+  e.glass = () => bead ? [bead] : []; live.push(e);
+  paints.push(p => {
+    if (!K) return; const { x, y, foot, L, R, H1 } = K, c = p.x, rnd = i => { const s = Math.sin(i * 127.1 + str(peak?.name).length * 31.7) * 43758.5; return s - Math.floor(s) - .5; }, inks = { far: ['sky', .3], face: ['land', .5], shade: ['land', 1], ...inkset.peak };
+    const edge = (x1, y1, x2, y2, rough, seed, n = 5) => { let a = [[x1, y1], [x2, y2]]; for (let k = 0; k < n; k++) { const o = [a[0]]; for (let i = 1; i < a.length; i++) { const [px, py] = a[i - 1], [qx, qy] = a[i], s = rough / 1.9 ** k; o.push([(px + qx) / 2 + rnd(seed + k * 50 + i) * s * .5, (py + qy) / 2 + rnd(seed + 9 + k * 50 + i) * s], a[i]); } a = o; } return a; };
+    const fill = ([ink, t], pts) => { p.ink(INKS[ink], t); c.beginPath(); pts.forEach((q, i) => c[i ? 'lineTo' : 'moveTo'](...q)); c.closePath(); c.fill(); }, cut = pts => { c.globalCompositeOperation = 'source-over'; c.fillStyle = '#000'; c.beginPath(); pts.forEach((q, i) => c[i ? 'lineTo' : 'moveTo'](...q)); c.closePath(); c.fill(); };
+    c.save(); c.beginPath(); c.rect(0, K.b.y - 40, W, foot - K.b.y + 40); c.clip();
+    const back = [[-20, foot], ...edge(-20, foot - H1 * .16, W * .2, foot - H1 * .38, H1 * .1, 300), ...edge(W * .2, foot - H1 * .38, W * .46, foot - H1 * .22, H1 * .12, 340), ...edge(W * .46, foot - H1 * .22, W * .92, foot - H1 * .56, H1 * .12, 380), ...edge(W * .92, foot - H1 * .56, W + 20, foot - H1 * .44, H1 * .08, 420), [W + 20, foot]]; fill(inks.far, back);
+    const left = edge(x - L, foot, x, y, H1 * .07, 1), right = edge(x, y, x + R, foot, H1 * .1, 40), spine = edge(x, y, x - L * .06, foot, H1 * .26, 80); cut([...left, ...right]); fill(inks.face, [...left, ...right]); cut([...right, ...[...spine].reverse()]); fill(inks.shade, [...right, ...[...spine].reverse()]);
+    if (peak && !small()) { const z = 7, y0 = bead.y + bead.h * .72, x0 = boxOf(n).x + boxOf(n).w + 26; p.ink(markInk(), 1); for (let q = x0; q < bead.x - 12; q += 20) p.box(markInk(), q, y0 - z / 2, z, z, 2); }
+    c.restore();
+  });
+  return e;
+}
+/* Tabs, squeezed thinner the more there are, the way a browser does it. A new row starts once they'd be too thin to see. */
+function tabs(d) {
+  const n = num(d.tabs?.open); if (!shows('tabs') || !(n > 0)) return null; const bar = el('div', 'bar'), e = el('section', 'tabs', el('p', 'giant', n0(n)), el('p', '', n === 1 ? 'tab open' : `tabs open${old(dayOf(d.tabs.updatedAt)) ? ` on ${niceDay(d.tabs.updatedAt)}` : ''}`), bar); let front = null;
+  const sizes = () => { const b = boxOf(bar), k = Math.min(n, 1500), rows = Math.min(6, Math.max(1, Math.ceil(k * (W < 620 ? 6 : 7) / W))), each = Math.ceil(k / rows); return { b, k, rows, each, h: b.h / rows, w: Math.min(W / each, 210) }; };
+  e.set = () => { bar.style.height = Math.min(6, Math.max(1, Math.ceil(Math.min(n, 1500) * (W < 620 ? 6 : 7) / W))) * (W < 620 ? 64 : 104) + 'px'; }; e.glass = () => { const { b, each, h, w, rows } = sizes(), z = W < 620 ? 84 : 150, i = Math.floor(each * .62); front = { x: Math.min(W - z - 20, i * w), y: b.y + (rows - 1) * h - 12, w: z, h: h + 60, r: 20, bevel: 18, body: .2, zoom: .9 }; return [front]; }; live.push(e);
+  paints.push(p => { const { b, k, each, h, w } = sizes(), g = Math.min(3, w * .22); for (let i = 0; i < k; i++) { const row = Math.floor(i / each), x = (i % each) * w, y = b.y + row * h; p.bare(x + g / 2, y + 10, w - g, h - 10, [Math.min(16, w * .3), Math.min(16, w * .3), 0, 0]); const c = p.ink(i % 2 ? INKS[inkset.tabs?.[1] || 'sun'] : INKS[inkset.tabs?.[0] || 'sky'], 1); c.beginPath(); c.roundRect(x + g / 2, y + 10, w - g, h - 10, [Math.min(16, w * .3), Math.min(16, w * .3), 0, 0]); c.fill(); } });
+  return e;
+}
+/* Just the numbers, straight on the paper */
+function figures(d) {
+  const M = shows('meetings') ? d.meetings : null, mr = M && (dayOf(M.updatedAt) || today()), m = M && [[M.week, old(mr) ? `in the week to ${niceDay(mr)}` : 'this week'], [M.month, month(mr)], [M.year, `in ${mr.slice(0, 4)}`]].find(([v]) => num(v?.count) !== null), out = [];
+  const w = shows('dictated') && tally(d.dictated?.words, d.dictated?.since), c = shows('claude') && tally(d.claude?.messages, d.claude?.since);
+  if (w) out.push([n0(w[0]), `${w[0] === 1 ? 'word' : 'words'} dictated ${w[1]}`]); if (c) out.push([n0(c[0]), `${c[0] === 1 ? 'message' : 'messages'} to Claude Code ${c[1]}`]); if (m) { out.push([n0(m[0].count), `${m[0].count === 1 ? 'meeting' : 'meetings'} ${m[1]}`]); if (num(m[0].hours) !== null) out.push([n1(m[0].hours), `${m[0].hours === 1 ? 'hour' : 'hours'} in meetings ${m[1]}`]); }
+  return out.length ? el('div', 'figures', ...out.map(([n, l]) => el('p', '', el('span', 'big', n), ' ', el('span', '', l)))) : null;
+}
+const row = (...a) => { a = a.filter(Boolean); return a.length ? el('div', 'row' + a.length, ...a) : null; };
+const chapter = (id, title, ...kids) => { kids = kids.filter(Boolean); return kids.length ? el('section', 'chapter ' + id, el('h2', '', title), ...kids) : null; };
+const part = (id, d) => shows(id) ? PART[id](d) : null;
+const chapters = d => [
+  chapter('moving', 'Moving', theMap(), mountain(d), row(part('steps', d), part('flights', d))),
+  chapter('making', 'Making', row(part('writing', d), part('code', d)), figures(d)),
+  chapter('taking', 'Taking in', row(part('music', d), part('films', d)), tabs(d)),
+];
 /* Covers and posters go through the same halftone as everything else. They have to allow it (CORS); if not, they're left out. */
 function photo(src) { if (art.has(src)) return; art.set(src, null); const im = new Image(); im.crossOrigin = 'anonymous'; im.referrerPolicy = 'no-referrer'; im.onload = () => { art.set(src, im); remake(); }; im.src = src; }
 function halftone(p, im, q, r) {
@@ -467,9 +527,9 @@ function halftone(p, im, q, r) {
 }
 /* ---------- The foot of the page. It lies still under the sheet, and lifting the sheet uncovers it ---------- */
 function foot(d) {
-  const used = { weather: weatherNow(d), steps: d.steps, flights: d.flights?.latest || flying() || $('.map'), map: $('.map'), music: d.music, films: d.films, meetings: d.meetings, writing: d.writing, code: d.code, type: true };
+  const used = { weather: weatherNow(d), steps: d.steps, flights: d.flights?.latest || flying() || $('.map'), map: $('.map'), centre: $('.map') && Object.values(years).some(y => num(y.centre?.lat) !== null), climbed: $('.mountain .peak'), dictated: tally(d.dictated?.words, d.dictated?.since), claude: tally(d.claude?.messages, d.claude?.since), music: d.music, films: d.films, meetings: d.meetings, granola: shows('meetings') && list(d.meetings?.sources).includes('granola'), writing: d.writing, code: d.code, type: true };
   const web = u => { try { return new URL(u).protocol === 'https:' ? u : null; } catch { return null; } }, ul = el('dl', 'credits');
-  for (const s of list(config.sources)) if (used[s.for] && (s.for === 'map' || s.for === 'type' || shows(s.for))) ul.append(el('div', '', el('dt', '', str(s.what, 40)), ...list(s.links).map(([t, u]) => el('dd', '', linked(str(t, 60), web(u))))));
+  for (const s of list(config.sources)) if (used[s.for] && (s.for === 'map' || s.for === 'type' || s.for === 'granola' || shows(s.for))) ul.append(el('div', '', el('dt', '', str(s.what, 40)), ...list(s.links).map(([t, u]) => el('dd', '', linked(str(t, 60), web(u))))));
   const t = dayOf(d.updatedAt), last = el('div', 'last'); if (d.sample) last.append(el('p', '', 'Sample data. None of this is real.')); if (t) last.append(el('p', '', old(t) ? `Last updated on ${niceDay(t)}, so things may have moved on.` : `Updated on ${niceDay(t)}`));
   try { const u = new URL(config.homeUrl, location.href); if (/^https?:$/.test(u.protocol)) { const a = el('a', '', u.hostname); a.href = u.href; last.append(el('p', '', a)); } } catch {}
   end.textContent = ''; end.append(el('canvas'), el('h2', '', 'Acknowledgements and sources'), ul, last); end.firstChild.setAttribute('aria-hidden', 'true');
@@ -478,7 +538,7 @@ function foot(d) {
 const pin = () => end.style.setProperty('--sink', Math.min(0, innerHeight - end.offsetHeight) + 'px');
 /* Printed on the same press just before the sheet is, then copied across: nothing on it moves */
 function inkFoot() {
-  const c = end.querySelector('canvas'), w = end.clientWidth, h = end.offsetHeight, all = { x: 0, y: 0, w, h }, keep = paints, sheetW = W; if (!c || !h) return; base = end; paints = [p => { p.box(LAND, 0, 0, w, h, 0); if (w > 1079) p.disc(SUN, w * .87, h, h * .34); }];
+  const c = end.querySelector('canvas'), w = end.clientWidth, h = end.offsetHeight, all = { x: 0, y: 0, w, h }, keep = paints, sheetW = W; if (!c || !h) return; base = end; paints = [p => { const [k, o] = inkset.foot || ['land', 'sun']; p.box(INKS[k], 0, 0, w, h, 0); if (w > 1079) p.disc(INKS[o], w * .87, h, h * .34); }];
   try { if (press.gl) { press.size(w, h); const [a, b] = draw(all); press.plate(0, a); press.plate(1, b); press.print(all); press.show(all, []); c.width = press.w; c.height = press.h; c.getContext('2d').drawImage(canvas, 0, 0); end.classList.add('inked'); } } finally { base = sheet; paints = keep; W = sheetW; }
 }
 /* The browser thinks a link under the sheet is already in view, so when one gets the keyboard the sheet moves off it */
@@ -502,7 +562,8 @@ function fitPlace() {
 }
 const pane = (e, more = {}) => { const b = boxOf(e), m = Math.min(b.w, b.h); return { el: e, ...b, r: W < 620 ? Math.min(26, m / 2) : Math.min(44, m / 2), bevel: Math.min(W < 620 ? 24 : 40, m * .3), body: .5, zoom: .95, ...more }; };
 function layout() {
-  W = root.clientWidth; for (const e of page.querySelectorAll('.big')) { e.style.fontSize = ''; const k = e.parentElement.clientWidth - 2 * parseFloat(getComputedStyle(e.parentElement).paddingLeft); if (!e.closest('.pic') && e.scrollWidth > k + 1) e.style.fontSize = parseFloat(getComputedStyle(e).fontSize) * k / e.scrollWidth + 'px'; } YEAR.set(); fitPlace(); for (const e of page.children) e.set?.(); pin(); H = Math.ceil(page.offsetHeight); glass = [...page.querySelectorAll('.glass')].map(e => pane(e, e.matches('.pill') ? { body: .2 } : e.matches('.slab') ? { body: .34, zoom: 1, bevel: W < 620 ? 18 : 30 } : {})); glass.push(...YEAR.glass());
+  W = root.clientWidth; for (const e of page.querySelectorAll('.big')) { e.style.fontSize = ''; const k = e.parentElement.clientWidth - 2 * parseFloat(getComputedStyle(e.parentElement).paddingLeft); if (!e.closest('.pic') && e.scrollWidth > k + 1) e.style.fontSize = parseFloat(getComputedStyle(e).fontSize) * k / e.scrollWidth + 'px'; } YEAR.set(); fitPlace(); for (const e of live) e.set(); pin(); H = Math.ceil(page.offsetHeight); glass = [...page.querySelectorAll('.glass')].map(e => pane(e, e.matches('.pill') ? { body: .2 } : e.matches('.slab') ? { body: .34, zoom: 1, bevel: W < 620 ? 18 : 30 } : {})); for (const e of live) glass.push(...e.glass()); if (inkset.stains) glass.filter(g => !g.lens && !g.el?.matches('.pill')).forEach((g, i) => { g.tint = inkset.stains[i % inkset.stains.length]; }); for (const g of glass) if (g.like) g.tint = glass.find(q => q.el === g.like)?.tint; if (inkset.body != null) for (const g of glass) if (!g.lens) g.body = inkset.body;
+  glass.push(...YEAR.glass());
 }
 const ALL = () => ({ x: 0, y: 0, w: W, h: H });
 function ink() {
@@ -517,16 +578,17 @@ function again(els, slow) {
   const [a, b] = draw(r); press.patch(0, a, r); press.patch(1, b, r); cancelAnimationFrame(drying); const step = f => { press.print(r, f); press.show(r, glass); }; if (!slow || calm.matches) return step(1);
   let t0 = 0; const go = t => { t0 ||= t; const f = Math.min(1, (t - t0) / 500); step(f); if (f < 1) drying = requestAnimationFrame(go); }; drying = requestAnimationFrame(go);
 }
-function turnTo(y, where) { const was = $(`.${where}`).getBoundingClientRect().top; year = y; YEAR.forget(); remake(); const e = $(`.${where}`); scrollBy({ top: e.getBoundingClientRect().top - was, behavior: 'instant' }); again([$('.year'), $('.map')], true); e.querySelector('.pill[aria-pressed=true]')?.focus({ preventScroll: true }); }
+function turnTo(y, where) { const was = $(`.${where}`).getBoundingClientRect().top; if (where === 'map') mapYear = y; else { year = y; YEAR.forget(); } remake(); const e = $(`.${where}`); scrollBy({ top: e.getBoundingClientRect().top - was, behavior: 'instant' }); again([e], true); e.querySelector('.pill[aria-pressed=true]')?.focus({ preventScroll: true }); }
 
-/* Light follows the pointer, or the scroll, then settles and stops drawing */
+/* Light drifts part of the way towards the pointer, or with the scroll, then settles and stops drawing */
 const aim = { x: 0, y: 0 }, lit = { x: 0, y: 0 }; let shining = 0, then = 0, mouse = null;
 function shine(t) {
-  if (!press.gl) return; const dx = aim.x - lit.x, dy = aim.y - lit.y, end = Math.hypot(dx, dy) < 2, e = end ? 1 : 1 - Math.exp(-Math.min(50, t - (then || t - 16)) / 90); then = end ? 0 : t; lit.x += dx * e; lit.y += dy * e; press.light = [lit.x, lit.y];
+  if (!press.gl) return; const dx = aim.x - lit.x, dy = aim.y - lit.y, end = Math.hypot(dx, dy) < 2, e = end ? 1 : 1 - Math.exp(-Math.min(50, t - (then || t - 16)) / 240); then = end ? 0 : t; lit.x += dx * e; lit.y += dy * e; press.light = [lit.x, lit.y];
   const a = scrollY - 20, b = a + innerHeight + 40; for (const g of glass) if (g.y < b && g.y + g.h > a) press.show({ x: g.x - 2, y: g.y - 2, w: g.w + 4, h: g.h + 4 }, glass); shining = end ? 0 : requestAnimationFrame(shine);
 }
-const point = (x, y) => { if (calm.matches) return; aim.x = x; aim.y = y; if (!shining) shining = requestAnimationFrame(shine); };
-const resting = () => [W * .16 + scrollY * .5, scrollY - innerHeight * .25];
+const REACH = .4; // how far of the way it goes, 0 to 1
+const point = (x, y) => { if (calm.matches) return; const [a, b] = resting(); aim.x = a + (x - a) * REACH; aim.y = b + (y - b) * REACH; if (!shining) shining = requestAnimationFrame(shine); };
+const resting = () => [W * .16 + scrollY * .2, scrollY - innerHeight * .25];
 addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { mouse = [e.clientX, e.clientY]; point(mouse[0], mouse[1] + scrollY); } }, { passive: true });
 addEventListener('scroll', () => mouse ? point(mouse[0], mouse[1] + scrollY) : point(...resting()), { passive: true });
 document.documentElement.addEventListener('pointerleave', () => { mouse = null; point(...resting()); });
@@ -541,11 +603,9 @@ function flat() {
 function grain() { const c = document.createElement('canvas'); c.width = c.height = 180; const x = c.getContext('2d'), g = x.createImageData(180, 180); for (let i = 3; i < g.data.length; i += 4) g.data[i] = Math.random() < .13 ? 90 : 255; x.putImageData(g, 0, 0); root.style.setProperty('--grain', `url(${c.toDataURL()})`); }
 
 function remake() {
-  paints = []; page.textContent = ''; page.append(...[first(data), YEAR.make(), theMap()].filter(Boolean)); const m = config.cubes.filter(id => MORE[id]).flatMap(id => MORE[id](data)).filter(Boolean);
-  if (m.length) { const g = el('div', 'more', ...m); page.append(g); paints.unshift(p => under(p, boxOf(g))); } foot(data); layout(); ink();
+  paints = []; live = []; page.textContent = ''; page.append(...[first(data), YEAR.make(), ...chapters(data)].filter(Boolean)); const low = $('.taking'); if (low && inkset.low?.[2]) paints.unshift(p => { const b = boxOf(low), [k, , t] = inkset.low; p.disc(INKS[k], W < 620 ? W * .9 : W * .5, b.y + (W < 620 ? 420 : 420), W < 620 ? W * .5 : W * .27, t); });
+  foot(data); layout(); ink();
 }
-/* What the slabs lie on: the same sun, low, in one ink */
-function under(p, b) { p.fade(SUN, b.y - 80, b.y + b.h * .4, [[0, 0], [1, .42]], W); p.fade(SUN, b.y + b.h * .4, H, [[0, .42], [1, .42]], W); if (W < 620) for (const i of [0, 1, 2]) p.disc(SUN, W * (i % 2 ? .12 : .88), b.y + b.h * (.17 + i * .33), W * .44); else p.disc(SUN, W / 2, b.y + b.h / 2, Math.min(W * .3, b.h * .56)); }
 
 const json = u => fetch(u, { cache: 'no-cache' }).then(r => { if (!r.ok) throw Error(r.status); return r.json(); });
 async function read() {

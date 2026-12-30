@@ -6,11 +6,11 @@
   "firstYear": 2026,
   "palette": 1,
   "palettes": [
-    { "name": "Pink and sunflower", "ink": "#1c1857", "sky": "#ff48b0", "sun": "#ffc21a", "land": "#4cc3ee", "glass": "#ff8fd0", "paper": "#f8f2ea" },
-    { "name": "Orange and mint", "ink": "#063b3a", "sky": "#ff6a3d", "sun": "#e6ef3a", "land": "#5fd6cb", "glass": "#ffae8a", "paper": "#f6f3e6" },
-    { "name": "Violet and lime", "ink": "#1b0c40", "sky": "#9d7dff", "sun": "#ff6440", "land": "#7fe03c", "glass": "#b9a2ff", "paper": "#f3f0f2" }
+    {"name": "Boiled sweets", "ink": "#1b1533", "paper": "#f7f5f1", "sky": "#ff8fb0", "sun": "#ffd23d", "land": "#6353dc", "glass": "#ffffff", "wash": [], "cloud": 0, "mark": "land", "stain": 0.95, "body": 0.15, "stains": ["#ff93b4", "#c9dc4f", "#8fd0ee", "#ffa95a", "#bba2f7", "#ffd84a"], "home": 0.4, "map": {"land": ["sun", 1], "route": "land", "port": "sky"}, "peak": {"far": ["sky", 0.35], "face": ["land", 0.45], "shade": ["land", 1]}, "foot": ["sky", "sun"], "tabs": ["sky", "land"]},
+    {"name": "Two inks", "ink": "#07303c", "paper": "#f8f2e8", "sky": "#0f93cf", "sun": "#ff806c", "land": "#0f93cf", "glass": "#ffb3a6", "wash": [["sky", [[0, 0.5], [0.3, 0.22], [0.5, 0.04], [0.56, 0], [1, 0]]]], "knock": true, "cloud": 0.42, "low": ["sun", 0, 1], "mark": "land", "stain": 0.7, "home": 0.32, "lap": 0.22, "map": {"land": ["sky", 0.4], "route": "sun", "port": "sun"}, "peak": {"far": ["sun", 0.4], "face": ["sky", 0.4], "shade": ["sky", 1]}, "foot": ["sun", "sky"], "tabs": ["sky", "sun"]},
+    {"name": "Phase one, turned up", "ink": "#13211e", "paper": "#f1e9ef", "sky": "#6cc3d6", "sun": "#f26a4b", "land": "#bf7dcb", "glass": "#a9dbe6", "wash": [["sky", [[0, 0.42], [0.3, 0.2], [0.5, 0.03], [0.54, 0], [1, 0]]]], "knock": true, "cloud": 0.98, "low": ["sky", 0, 0.7], "mark": "sun", "stain": 0.7, "stains": ["#8fd6e4", "#ff9a7e", "#d3a6e0", "#8fd6e4", "#d3a6e0", "#c9ecf3"], "lap": 0.2, "map": {"land": ["land", 0.75], "route": "sun", "port": "sky"}, "peak": {"far": ["sky", 0.4], "face": ["land", 0.5], "shade": ["land", 1]}, "foot": ["sky", "sun"], "tabs": ["sky", "land"]}
   ],
   "units": { "distance": "km", "temperature": "C" },
-  "cubes": ["flight", "location", "weather", "steps", "countries", "days", "flights", "music", "films", "meetings", "writing", "code"],
+  "cubes": ["flight", "location", "weather", "steps", "countries", "days", "flights", "music", "films", "meetings", "writing", "code", "tabs", "centre", "climbed", "dictated", "claude"],
   "blogHosts": []
 }

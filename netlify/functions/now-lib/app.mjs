@@ -20,8 +20,12 @@ import films from './sources/films.mjs';
 import meetings from './sources/meetings.mjs';
 import writing from './sources/writing.mjs';
 import code from './sources/code.mjs';
+import tabs from './sources/tabs.mjs';
+import climbed from './sources/climbed.mjs';
+import dictated from './sources/dictated.mjs';
+import claude from './sources/claude.mjs';
 
-export const SOURCES = [location, days, steps, flights, weather, music, films, meetings, writing, code];
+export const SOURCES = [location, days, steps, flights, weather, music, films, meetings, writing, code, tabs, climbed, dictated, claude];
 const MAX_BYTES = 512 * 1024;
 
 /** The time zone the page counts days in: wherever the phone last was, else the last landing. */
@@ -59,8 +63,12 @@ export async function build({ store, now, env, fetch, config }) {
 
   // A cube left out of config.json is left out of the public data as well.
   const shows = (...cubes) => !config.cubes || cubes.some(c => config.cubes.includes(c));
-  for (const key of ['location', 'weather', 'steps', 'music', 'films', 'meetings', 'writing', 'code']) if (!shows(key)) out[key] = null;
-  if (!shows('countries', 'days', 'flights')) out.years = null;
+  for (const key of ['location', 'weather', 'steps', 'music', 'films', 'meetings', 'writing', 'code', 'tabs', 'climbed', 'dictated', 'claude']) if (!shows(key)) out[key] = null;
+  if (!shows('countries', 'days', 'flights', 'centre')) out.years = null;
+  for (const y of Object.values(out.years ?? {})) {
+    if (!shows('centre')) y.centre = null;
+    if (!shows('countries', 'days', 'flights')) Object.assign(y, { countries: [], timeline: [], flights: null });
+  }
   if (!shows('flight') && out.flights) out.flights.current = null;
   if (!shows('flight', 'flights')) out.flights = null;
   return pick(CONTRACT, out);

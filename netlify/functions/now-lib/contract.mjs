@@ -12,10 +12,13 @@ const met = { count: n, hours: n };
 
 const route = { from: s, fromCity: s, fromLat: n, fromLon: n, to: s, toCity: s, toLat: n, toLon: n, count: n, lastDate: s };
 
+const counts = { week: n, month: n, year: n };
+const point = { lat: n, lon: n };
 const year = {
-  daysElapsed: n, daysInYear: n, daysKnown: n,
+  daysElapsed: n, daysInYear: n, daysKnown: n, daysAtSea: n,
   countries: each({ country: s, countryCode: s, days: n, firstDay: s, cities: v => (Array.isArray(v) ? v.map(s) : []) }, 250),
   timeline: each({ from: s, to: s, countryCode: s, city: s }, 400),
+  centre: { ...point, place: s, path: each({ month: n, ...point }, 12) },
   flights: { count: n, distanceKm: n, hoursInAir: n, airports: n, airlines: n, routes: each(route, 1000) },
 };
 
@@ -32,8 +35,12 @@ export const CONTRACT = {
   music: { nowPlaying: b, ...track, recent: each(track, 10), topArtists: each({ name: s, plays: n }, 10), hours: { week: n, month: n, year: n, since: s } },
   films: { recent: each({ title: s, year: n, watchedOn: s, rating: n, url: link, posterUrl: link }, 10), yearCount: n },
   meetings: { week: met, month: met, year: met, updatedAt: s },
-  writing: { title: s, url: link, publishedOn: s, publication: s },
+  writing: { title: s, url: link, publishedOn: s, publication: s, words: { month: n, year: n } },
   code: { week: n, month: n, year: n, days: each({ date: s, count: n }, 7) },
+  tabs: { open: n, updatedAt: s },
+  climbed: { metres: { month: n, year: n }, floors: { month: n, year: n }, peak: { name: s, metres: n } },
+  dictated: { words: counts, since: s },
+  claude: { messages: counts, since: s },
 };
 
 export function pick(shape, value) {

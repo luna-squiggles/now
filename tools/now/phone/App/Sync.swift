@@ -15,16 +15,21 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
 
     private(set) var status = "Nothing sent yet"
     private(set) var busy = false
+    private(set) var hasTried = false
+    private(set) var hasSent = false
+    @ObservationIgnored private var asking = false // the questions make the app flicker in and out, which would start sends
     @ObservationIgnored private let places = CLLocationManager()
     @ObservationIgnored private let health = HKHealthStore()
     @ObservationIgnored private let walked = HKQuantityType(.stepCount)
+    @ObservationIgnored private let climbed = HKQuantityType(.flightsClimbed)
     @ObservationIgnored private var waiting: [CheckedContinuation<CLLocation?, Never>] = []
     @ObservationIgnored private var observing = false
     @ObservationIgnored private var lastPlace: CLLocation?
     @ObservationIgnored private var lastTry = Date.distantPast
     @ObservationIgnored private let saved = UserDefaults.standard
 
-    var site: String { get { saved.string(forKey: "site") ?? "" } set { saved.set(newValue, forKey: "site") } }
+    var site: String { get { saved.string(forKey: "site") ?? Self.usualSite } set { saved.set(newValue, forKey: "site") } }
+    static let usualSite = Bundle.main.object(forInfoDictionaryKey: "NowSite") as? String ?? ""
     func isOn(_ source: String) -> Bool { saved.object(forKey: source) as? Bool ?? true }
 
     // MARK: Waking up
@@ -44,10 +49,23 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
     }
 
     func askPermission() async {
-        if places.authorizationStatus == .notDetermined { places.requestWhenInUseAuthorization() } else { places.requestAlwaysAuthorization() }
-        try? await health.requestAuthorization(toShare: [], read: [walked])
-        _ = await MPMediaLibrary.requestAuthorization()
+        asking = true
+        defer { asking = false }
+        // One question at a time: each waits for the last to be answered.
+        if isOn("location") {
+            if places.authorizationStatus == .notDetermined { places.requestWhenInUseAuthorization() } else { places.requestAlwaysAuthorization() }
+            while places.authorizationStatus == .notDetermined { try? await Task.sleep(for: .milliseconds(300)) }
+            await answered()
+        }
+        try? await health.requestAuthorization(toShare: [], read: [walked, climbed])
+        await answered()
+        if isOn("music") { _ = await MPMediaLibrary.requestAuthorization() }
         observeSteps()
+    }
+
+    /// Waits until no question is on screen: the app isn't active while one is.
+    private func answered() async {
+        repeat { try? await Task.sleep(for: .seconds(1)) } while UIApplication.shared.applicationState != .active
     }
 
     private func observeSteps() {
@@ -85,17 +103,21 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
     // MARK: Sending
 
     func send(full: Bool = false, asked: Bool = false) async {
-        guard !busy, asked || Date.now.timeIntervalSince(lastTry) > 300 else { return }
-        guard let url = Make.endpoint(site), let token = Self.token, !token.isEmpty else { status = "Add your site and token below"; return }
+        guard !busy, !asking, asked || Date.now.timeIntervalSince(lastTry) > 300 else { return }
+        if let missing = Make.missing(site: site, token: Self.token) { status = missing; return }
+        guard let url = Make.endpoint(site), let token = Self.token else { return }
         busy = true
+        hasTried = true
         lastTry = .now.addingTimeInterval(-240) // if nothing gets sent, a minute's wait is enough
         defer { busy = false }
-        let everything = full || !saved.bool(forKey: "sentAll")
+        // The first send of each, and any you ask for, goes back to the start of the year.
+        let allSteps = full || !saved.bool(forKey: "sentAll"), allFloors = full || !saved.bool(forKey: "sentAllFloors")
         var p = Payload()
         if isOn("location") { p.location = await place() }
-        if isOn("steps") { p.steps = await steps(everything) }
+        if isOn("steps") { p.steps = await steps(allSteps) }
+        if isOn("climbed") { p.climbed = await floors(allFloors) }
         if isOn("music") { p.music = music() }
-        guard !p.isEmpty else { status = "Nothing to send yet"; return }
+        guard !p.isEmpty else { status = "Nothing to send yet. Check that access is allowed in the Settings app."; return }
 
         var r = URLRequest(url: url, timeoutInterval: 20)
         r.httpMethod = "POST"
@@ -109,10 +131,14 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
             switch code {
             case 200:
                 lastTry = .now
-                if everything && p.steps != nil { saved.set(true, forKey: "sentAll") }
-                let sent = [p.location.map { $0.city }, p.steps.map { _ in "steps" }, p.music.map { _ in "music" }].compactMap { $0 }
-                status = "Sent \(sent.formatted(.list(type: .and))), \(time)"
-            case 401: status = "The site didn't accept the token, \(time)"
+                hasSent = true
+                if allSteps && p.steps != nil { saved.set(true, forKey: "sentAll") }
+                if allFloors && p.climbed != nil { saved.set(true, forKey: "sentAllFloors") }
+                let parts: [(key: String, name: String, sent: String?)] = [
+                    ("location", "your city", p.location?.city), ("steps", "steps", p.steps.map { _ in "steps" }),
+                    ("climbed", "floors", p.climbed.map { _ in "floors" }), ("music", "music", p.music.map { _ in "music" })]
+                status = Make.report(sent: parts.compactMap(\.sent), waiting: parts.filter { $0.sent == nil && isOn($0.key) }.map(\.name)) + " \(time)"
+            case 401: status = "The site didn't accept that token. Paste it again. \(time)"
             default: status = "The site answered \(code), \(time). " + String(decoding: body.prefix(200), as: UTF8.self)
             }
         } catch { status = "Couldn't reach the site. It will try again by itself." }
@@ -137,17 +163,28 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
     }
 
     private func steps(_ full: Bool) async -> Payload.Steps? {
+        guard let (now, zone, days) = await daily(walked, full) else { return nil }
+        return .init(asOf: now, timezone: zone, replace: full ? true : nil, days: days.map { .init(date: $0, steps: $1) })
+    }
+
+    private func floors(_ full: Bool) async -> Payload.Floors? {
+        guard let (now, zone, days) = await daily(climbed, full) else { return nil }
+        return .init(asOf: now, timezone: zone, replace: full ? true : nil, days: days.map { .init(date: $0, floors: $1) })
+    }
+
+    /// A total for each day that has one. Health counts a phone and a watch once, not twice.
+    private func daily(_ type: HKQuantityType, _ full: Bool) async -> (now: String, zone: String, days: [(String, Int)])? {
         let calendar = Calendar(identifier: .gregorian), now = Date.now
         let from = Make.start(full: full, now: now, calendar: calendar)
         let ask = HKStatisticsCollectionQueryDescriptor(
-            predicate: .quantitySample(type: walked, predicate: HKQuery.predicateForSamples(withStart: from, end: now)),
+            predicate: .quantitySample(type: type, predicate: HKQuery.predicateForSamples(withStart: from, end: now)),
             options: .cumulativeSum, anchorDate: calendar.startOfDay(for: now), intervalComponents: DateComponents(day: 1))
         guard let found = try? await ask.result(for: health) else { return nil } // locked, or not allowed
-        var days: [Payload.Day] = []
+        var days: [(String, Int)] = []
         found.enumerateStatistics(from: from, to: now) { s, _ in
-            if let n = s.sumQuantity()?.doubleValue(for: .count()) { days.append(.init(date: Make.date(s.startDate, calendar.timeZone), steps: Int(n))) }
+            if let n = s.sumQuantity()?.doubleValue(for: .count()) { days.append((Make.date(s.startDate, calendar.timeZone), Int(n))) }
         }
-        return days.isEmpty ? nil : .init(asOf: Make.time(now), timezone: calendar.timeZone.identifier, replace: full ? true : nil, days: days)
+        return days.isEmpty ? nil : (Make.time(now), calendar.timeZone.identifier, days)
     }
 
     private func music() -> Payload.Music? {

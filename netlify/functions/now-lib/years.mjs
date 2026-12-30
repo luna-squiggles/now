@@ -5,11 +5,13 @@
 // are filled only when a flight brackets the stay (landed in X, next left from X) and
 // everything in between agrees. Everything else stays unknown.
 import airports from './airports.json' with { type: 'json' };
+import { centre } from './centre.mjs';
 import { DAY, addDays, countryName, dayNumber, daysInYear, localDate } from './util.mjs';
 
+const SEA = 'XZ'; // a day at sea is known, but belongs to no country
 const LONGEST_FILL = 90; // days. Longer than this without a record is a guess.
 
-/** -> { 'YYYY-MM-DD': { countryCode, city, source: 'phone' | 'flights' | 'hand' } } */
+/** -> { 'YYYY-MM-DD': { countryCode, city, source: 'phone' | 'flights' | 'hand', airport?, at? } } */
 export function dayMap({ location, flights, days: hand }, today) {
   const flown = [...(flights?.flights ?? [])].sort((a, b) => a.departedAt - b.departedAt);
 
@@ -25,17 +27,17 @@ export function dayMap({ location, flights, days: hand }, today) {
 
   const evidence = [
     ...flown.flatMap(f => [
-      { at: f.departedAt, countryCode: f.fromCountryCode, city: f.fromCity, timezone: f.fromTimezone, source: 'flights', end: 'left' },
-      { at: f.landedAt, countryCode: f.toCountryCode, city: f.toCity, timezone: f.toTimezone, source: 'flights', end: 'landed' },
+      { at: f.departedAt, countryCode: f.fromCountryCode, city: f.fromCity, airport: f.from, timezone: f.fromTimezone, source: 'flights', end: 'left' },
+      { at: f.landedAt, countryCode: f.toCountryCode, city: f.toCity, airport: f.to, timezone: f.toTimezone, source: 'flights', end: 'landed' },
     ]),
     ...Object.values(location?.days ?? {}).map(p => ({ ...p, source: 'phone' })),
   ].filter(e => !passing(e)).sort((a, b) => a.at - b.at);
 
   const map = {};
-  const put = (date, { countryCode, city, source }) => { map[date] = { countryCode, city: city ?? '', source }; };
+  const put = (date, { countryCode, city, source, airport, at }) => { map[date] = { countryCode, city: city ?? '', source, ...(city && { ...(airport && { airport }), ...(at && { at }) }) }; };
 
   evidence.forEach((e, i) => {
-    put(localDate(e.at, e.timezone), e);
+    put(localDate(e.at, e.timezone), { ...e, at: null });
     const next = evidence[i + 1];
     if (!next || next.countryCode !== e.countryCode) return;
     const before = evidence.slice(0, i + 1).findLast(x => x.end);
@@ -46,7 +48,7 @@ export function dayMap({ location, flights, days: hand }, today) {
     if (!bracketed || dayNumber(stop) - dayNumber(start) - 1 > LONGEST_FILL) return;
     // The city is only stated when both sides agree on it.
     for (let d = addDays(start, 1); d < stop; d = addDays(d, 1)) {
-      put(d, { countryCode: e.countryCode, city: e.city === next.city ? e.city : '', source: 'flights' });
+      put(d, { countryCode: e.countryCode, city: e.city === next.city ? e.city : '', airport: e.airport ?? next.airport, source: 'flights' });
     }
   });
 
@@ -68,11 +70,11 @@ export function yearsBlock(map, flights, today, firstYear) {
 
     const countries = new Map(), timeline = [];
     for (const d of dates) {
-      const { countryCode, city } = map[d];
-      if (!countries.has(countryCode)) countries.set(countryCode, { country: countryName(countryCode), countryCode, days: 0, firstDay: d, cities: [] });
+      const sea = map[d].countryCode === SEA, countryCode = sea ? null : map[d].countryCode, city = sea ? 'At sea' : map[d].city;
+      if (!sea && !countries.has(countryCode)) countries.set(countryCode, { country: countryName(countryCode), countryCode, days: 0, firstDay: d, cities: [] });
       const c = countries.get(countryCode);
-      c.days++;
-      if (city && !c.cities.includes(city)) c.cities.push(city);
+      if (c) c.days++;
+      if (c && city && !c.cities.includes(city)) c.cities.push(city);
       const run = timeline.at(-1);
       if (run && run.to === addDays(d, -1) && run.countryCode === countryCode && run.city === city) run.to = d;
       else timeline.push({ from: d, to: d, countryCode, city });
@@ -81,9 +83,11 @@ export function yearsBlock(map, flights, today, firstYear) {
     out[y] = {
       daysElapsed: y === thisYear ? dayNumber(today) - dayNumber(`${y}-01-01`) + 1 : daysInYear(y),
       daysInYear: daysInYear(y),
-      daysKnown: dates.length,
+      daysKnown: dates.filter(d => map[d].countryCode !== SEA).length,
+      daysAtSea: dates.filter(d => map[d].countryCode === SEA).length,
       countries: [...countries.values()].sort((a, b) => b.days - a.days || (a.firstDay < b.firstDay ? -1 : 1)),
       timeline,
+      centre: centre(dates.map(d => [d, map[d]])),
       flights: flown && {
         count: flown.length, distanceKm: Math.round(sum('distanceKm')), hoursInAir: Math.round(sum('durationMin') / 6) / 10,
         airports: new Set(flown.flatMap(f => [f.from, f.to])).size, airlines: new Set(flown.map(f => f.airline).filter(Boolean)).size,

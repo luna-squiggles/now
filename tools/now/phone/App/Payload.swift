@@ -5,6 +5,7 @@ struct Payload: Codable, Equatable {
     struct Place: Codable, Equatable { var city, countryCode, timezone, at: String }
     struct Day: Codable, Equatable { var date: String; var steps: Int }
     struct Steps: Codable, Equatable { var asOf, timezone: String; var replace: Bool?; var days: [Day] }
+    struct Floors: Codable, Equatable { struct Day: Codable, Equatable { var date: String; var floors: Int }; var asOf, timezone: String; var replace: Bool?; var days: [Day] }
     struct Song: Codable, Equatable { var track, artist: String; var album, storeId, playedAt: String? }
     struct Artist: Codable, Equatable { var name: String; var plays: Int }
     struct Music: Codable, Equatable { var at: String; var playing: Song?; var recent: [Song]; var topArtists: [Artist]; var listened: Listened? }
@@ -12,8 +13,9 @@ struct Payload: Codable, Equatable {
 
     var location: Place?
     var steps: Steps?
+    var climbed: Floors?
     var music: Music?
-    var isEmpty: Bool { location == nil && steps == nil && music == nil }
+    var isEmpty: Bool { location == nil && steps == nil && climbed == nil && music == nil }
 }
 
 enum Make {
@@ -42,6 +44,20 @@ enum Make {
         Dictionary(plays.map { ($0.artist, $0.count) }, uniquingKeysWith: +).filter { $0.value > 0 && !$0.key.isEmpty }
             .map { Payload.Artist(name: String($0.key.prefix(200)), plays: $0.value) }
             .sorted { ($0.plays, $1.name) > ($1.plays, $0.name) }.prefix(10).map { $0 }
+    }
+
+    /// What still has to be filled in before anything can be sent, in words. nil when nothing does.
+    static func missing(site: String, token: String?) -> String? {
+        let blank = site.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if blank && (token ?? "").isEmpty { return "Add your site and token first." }
+        if blank { return "Add your site first." }
+        if endpoint(site) == nil { return "That site address doesn't look right. Try just the name, like example.com." }
+        return (token ?? "").isEmpty ? "Paste your token first." : nil
+    }
+
+    /// "Sent Kyoto and steps. Nothing yet for music."
+    static func report(sent: [String], waiting: [String]) -> String {
+        "Sent \(sent.formatted(.list(type: .and))).\(waiting.isEmpty ? "" : " Nothing yet for \(waiting.formatted(.list(type: .and))).")"
     }
 
     /// nil when the address isn't one a token should be sent to.

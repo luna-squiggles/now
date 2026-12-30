@@ -1,30 +1,11 @@
 // Steps per day, from the phone's Health data.
-import { Bad, DAY, addDays, date, instant, iso, list, localDate, number, object, past, zone, maybe, bool } from '../util.mjs';
+import { acceptDays } from '../daily.mjs';
+import { DAY, addDays, iso, localDate } from '../util.mjs';
 
 export default {
   key: 'steps',
 
-  accept(payload, state, { now }) {
-    const p = object(payload, {
-      asOf: instant, timezone: zone, replace: maybe(bool),
-      days: list((v, w) => object(v, { date, steps: number(0, 200000, true) }, w), 400),
-    }, 'steps');
-    const asOf = past(p.asOf, now, 'steps.asOf', 40 * DAY);
-    const today = localDate(asOf, p.timezone);
-    if (new Set(p.days.map(d => d.date)).size !== p.days.length) throw new Bad('steps.days: the same date twice');
-    const late = state && asOf < state.asOf;
-    const days = { ...state?.days };
-    for (const d of p.days) {
-      if (d.date > today) throw new Bad('steps.days: a date in the future');
-      const old = days[d.date];
-      // Two days on, a day is settled: a phone in a new time zone cuts old days in
-      // different places, and would otherwise keep rewriting them.
-      const settled = old && old.seen >= addDays(d.date, 2) && !p.replace;
-      if (old && (settled || late)) continue;
-      days[d.date] = { steps: d.steps, seen: today };
-    }
-    return late ? { ...state, days } : { asOf, timezone: p.timezone, days };
-  },
+  accept: acceptDays({ key: 'steps', field: 'steps', max: 200000 }),
 
   block(state, { now }) {
     if (!state || now - state.asOf > 3 * DAY) return null;

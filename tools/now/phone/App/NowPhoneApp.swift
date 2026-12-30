@@ -21,29 +21,55 @@ struct Home: View {
     @State private var sync = Sync.shared
     @AppStorage("location") private var location = true
     @AppStorage("steps") private var steps = true
+    @AppStorage("climbed") private var climbed = true
     @AppStorage("music") private var music = true
-    @AppStorage("site") private var site = ""
+    @AppStorage("site") private var site = Sync.usualSite
+    @AppStorage("started") private var started = false
     @State private var token = ""
     @State private var hasToken = Sync.token != nil
+    @State private var starting = false
 
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    Toggle("City", isOn: $location)
-                    Toggle("Steps", isOn: $steps)
-                    Toggle("Music", isOn: $music)
-                    Button("Allow access") { Task { await sync.askPermission() } }
-                    Button("Send now") { Task { await sync.send(asked: true) } }.disabled(sync.busy)
-                    Button("Send all of this year's steps") { Task { await sync.send(full: true, asked: true) } }.disabled(sync.busy)
-                } header: { Text("Sent by itself") } footer: { Text(sync.status) }
-                Section("Your site") {
+                Section(started ? "Your site" : "1. Your site") {
                     TextField("example.com", text: $site).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     SecureField(hasToken ? "Token saved. Paste to replace it" : "Paste your token", text: $token)
-                    Button("Save token") { Sync.token = token; token = ""; hasToken = Sync.token != nil }.disabled(token.isEmpty)
+                        .onChange(of: token) { old, new in if new.count - old.count >= 32 { save() } } // pasted
+                        .onSubmit(save)
+                }
+                if !started {
+                    Section {
+                        Button("Allow access and send") {
+                            starting = true
+                            Task { await sync.askPermission(); await sync.send(asked: true); started = sync.hasSent; starting = false }
+                        }
+                        .disabled(missing != nil || starting || sync.busy)
+                    } header: { Text("2. Start") } footer: { Text(missing ?? (starting || sync.hasTried ? sync.status : "iPhone will ask about location, health and music.")) }
+                } else {
+                    Section {
+                        Button("Send now") { Task { await sync.send(asked: true) } }.disabled(sync.busy)
+                        Button("Send all of this year again") { Task { await sync.send(full: true, asked: true) } }.disabled(sync.busy)
+                        Button("Allow access again") { Task { await sync.askPermission() } }
+                    } header: { Text("Sends by itself") } footer: { Text(missing ?? sync.status) }
+                }
+                Section("What to send") {
+                    Toggle("City", isOn: $location)
+                    Toggle("Steps", isOn: $steps)
+                    Toggle("Floors climbed", isOn: $climbed)
+                    Toggle("Music", isOn: $music)
                 }
             }
             .navigationTitle("Now")
         }
+    }
+
+    private var missing: String? { Make.missing(site: site, token: hasToken ? "saved" : nil) }
+
+    private func save() {
+        guard !token.isEmpty else { return }
+        Sync.token = token
+        hasToken = Sync.token != nil
+        if hasToken { token = "" }
     }
 }

@@ -1,5 +1,7 @@
 // Your own values go in Local.xcconfig (not in git):
 //   NOW_BUNDLE_ID = com.yourname.nowpage
 //   DEVELOPMENT_TEAM = ABCDE12345
+//   NOW_SITE = example.com     (fills in the site for you; no https://)
 NOW_BUNDLE_ID = org.example.nowpage
+NOW_SITE =
 #include? "Local.xcconfig"
