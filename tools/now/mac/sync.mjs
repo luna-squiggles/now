@@ -6,6 +6,7 @@
 // Secrets are in the Keychain: see the README. NowSync.app passes calendar times in on stdin.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { FLIGHTY, readFlights, sort } from './flighty.mjs';
@@ -62,10 +63,16 @@ for (const [key, field] of [['claude', 'messages'], ['dictated', 'words']]) if (
 if (!dry && Object.keys(body).length) await attempt('sending', async () => {
   const token = secret('token');
   if (!settings.url?.startsWith('https://') || !token) throw new Error('add the url to sync.json and the token to the Keychain first');
-  const r = await fetch(settings.url, {
+  setDefaultAutoSelectFamilyAttemptTimeout(5000); // Node's quarter of a second is too short for slow wifi
+  const post = () => fetch(settings.url, {
     method: 'POST', body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(20000),
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
   });
+  let r;
+  for (let tries = 1; !r; tries++) try { r = await post(); } catch (e) { // only totals are sent, so sending twice does no harm
+    if (tries === 3) throw new Error(`no connection (${e.cause?.code ?? e.name})`);
+    await new Promise(done => setTimeout(done, tries * 5000));
+  }
   const answer = await r.json().catch(() => ({}));
   if (r.status !== 200) throw new Error(`the site answered ${r.status} ${JSON.stringify(answer.errors ?? answer.error ?? '')}`);
   console.log('sent', JSON.stringify(answer.saved));
