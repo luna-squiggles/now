@@ -1,7 +1,7 @@
 {
   "name": "Robin",
   "title": "Robin, now",
-  "description": "Where I am, what I'm up to, and how the year is going.",
+  "description": "Where I am and how the year is going.",
   "homeUrl": "/",
   "firstYear": 2026,
   "palette": 1,
@@ -11,5 +11,6 @@
     { "name": "Violet and lime", "ink": "#1b0c40", "sky": "#9d7dff", "sun": "#ff6440", "land": "#7fe03c", "glass": "#b9a2ff", "paper": "#f3f0f2" }
   ],
   "units": { "distance": "km", "temperature": "C" },
-  "cubes": ["flight", "location", "weather", "steps", "countries", "days", "flights", "music", "films", "meetings", "writing", "code"]
+  "cubes": ["flight", "location", "weather", "steps", "countries", "days", "flights", "music", "films", "meetings", "writing", "code"],
+  "blogHosts": []
 }

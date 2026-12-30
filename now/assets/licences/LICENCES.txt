@@ -5,3 +5,5 @@ You can host it on your own website for free, but you can't pass the file on, ch
 So it doesn't belong in a copy of this page that you give to other people. Anyone making their own should download
 Sentient from https://www.fontshare.com/fonts/sentient and put Sentient-Medium.woff2 in this folder.
 Without it the page still works, with its headings in Georgia.
+
+Land shapes (land.json): simplified from Natural Earth, naturalearthdata.com, which is in the public domain.
