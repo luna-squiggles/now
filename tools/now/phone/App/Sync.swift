@@ -84,14 +84,14 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
 
     // MARK: Sending
 
-    func send(upTo: Payload.UpTo? = nil, full: Bool = false, asked: Bool = false) async {
+    func send(full: Bool = false, asked: Bool = false) async {
         guard !busy, asked || Date.now.timeIntervalSince(lastTry) > 300 else { return }
         guard let url = Make.endpoint(site), let token = Self.token, !token.isEmpty else { status = "Add your site and token below"; return }
         busy = true
         lastTry = .now.addingTimeInterval(-240) // if nothing gets sent, a minute's wait is enough
         defer { busy = false }
         let everything = full || !saved.bool(forKey: "sentAll")
-        var p = Payload(upTo: upTo)
+        var p = Payload()
         if isOn("location") { p.location = await place() }
         if isOn("steps") { p.steps = await steps(everything) }
         if isOn("music") { p.music = music() }
@@ -110,7 +110,7 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
             case 200:
                 lastTry = .now
                 if everything && p.steps != nil { saved.set(true, forKey: "sentAll") }
-                let sent = [p.location.map { $0.city }, p.steps.map { _ in "steps" }, p.music.map { _ in "music" }, p.upTo.map { _ in "your line" }].compactMap { $0 }
+                let sent = [p.location.map { $0.city }, p.steps.map { _ in "steps" }, p.music.map { _ in "music" }].compactMap { $0 }
                 status = "Sent \(sent.formatted(.list(type: .and))), \(time)"
             case 401: status = "The site didn't accept the token, \(time)"
             default: status = "The site answered \(code), \(time). " + String(decoding: body.prefix(200), as: UTF8.self)
@@ -163,7 +163,24 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
         let library = MPMediaQuery.songs().items ?? []
         let recent = library.compactMap { i in i.lastPlayedDate.map { (i, $0) } }.filter { $0.1 <= .now }.sorted { $0.1 > $1.1 }.prefix(10).compactMap { song($0.0, played: $0.1) }
         let top = Make.topArtists(library.map { ($0.artist ?? "", $0.playCount) })
-        return playing == nil && recent.isEmpty ? nil : .init(at: Make.time(.now), playing: playing, recent: recent, topArtists: top)
+        return library.isEmpty && playing == nil ? nil : .init(at: Make.time(.now), playing: playing, recent: recent, topArtists: top, listened: listened(library))
+    }
+
+    /// Kept in a file on this phone: song numbers and play counts, no names.
+    private func listened(_ library: [MPMediaItem]) -> Payload.Listened? {
+        let file = URL.applicationSupportDirectory.appending(path: "listening.json")
+        let songs = library.map { Listening.Song(id: $0.persistentID, plays: $0.playCount, seconds: $0.playbackDuration, last: $0.lastPlayedDate) }
+        guard !songs.isEmpty else { return nil }
+        var tally: Listening
+        if let old = try? JSONDecoder().decode(Listening.self, from: Data(contentsOf: file)) {
+            tally = old
+            tally.look(songs, zone: .current, now: .now)
+        } else { tally = Listening(first: songs, now: .now) }
+        do {
+            try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
+            try JSONEncoder().encode(tally).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch { return nil } // without a saved count the next look would count these plays twice
+        return tally.payload(.current)
     }
 
     // MARK: The token, in the Keychain

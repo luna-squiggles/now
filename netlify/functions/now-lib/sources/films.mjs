@@ -1,30 +1,21 @@
 // Films from a Letterboxd member's public RSS feed. Films stay stored once seen, so
 // the year's count doesn't fall as old entries drop off the end of the feed.
+import { decode, readFeed } from '../rss.mjs';
 import { HOUR, date, grab, list, maybe, number, object, text } from '../util.mjs';
 
-const entities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-const decode = s => s.replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (all, e) =>
-  (e[0] === '#' ? String.fromCodePoint(/^#x/i.test(e) ? parseInt(e.slice(2), 16) : +e.slice(1)) : entities[e] ?? all));
-
 /** Diary entries in a feed: lists, and reviews with no watched date, are left out. */
-export function readFeed(xml) {
+export function readFilms(xml) {
   const films = [];
-  // The description holds the poster and any review. Only the poster's address is taken from
-  // it; the review itself is dropped here, as it can say more than its writer meant to publish.
-  const posters = [];
-  const bare = xml.replace(/<description>([\s\S]*?)<\/description>/g, (_, d) =>
-    `<poster>${posters.push(d.match(/<img src="(https:\/\/a\.ltrbxd\.com\/[^"\s<>]+)"/)?.[1] ?? '') - 1}</poster>`);
-  for (const [, item] of bare.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
-    const tag = name => { const m = item.match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`)); return m && decode(m[1].replace(/^\s*<!\[CDATA\[|\]\]>\s*$/g, '')).trim(); };
+  // Only the poster's address is taken from a review; the words are dropped unread.
+  const poster = text => decode(text.match(/<img src="(https:\/\/a\.ltrbxd\.com\/[^"\s<>]+)"/)?.[1] ?? '');
+  for (const { tag, note } of readFeed(xml, poster).items) {
     const id = tag('guid')?.match(/^letterboxd-(?:watch|review)-(\d+)$/)?.[1];
-    const title = tag('letterboxd:filmTitle'), watchedOn = tag('letterboxd:watchedDate');
+    const title = tag('letterboxd:filmTitle'), watchedOn = tag('letterboxd:watchedDate'), link = tag('link');
     if (!id || !title || !/^\d{4}-\d\d-\d\d$/.test(watchedOn ?? '')) continue;
-    const poster = posters[tag('poster')];
-    const link = tag('link');
     films.push({
       id, title: title.slice(0, 200), watchedOn, year: Number(tag('letterboxd:filmYear')) || null, rating: Number(tag('letterboxd:memberRating')) || null,
       url: /^https:\/\/(letterboxd\.com|boxd\.it)\//.test(link ?? '') ? link : null,
-      posterUrl: poster && !poster.includes('empty-poster') ? decode(poster) : null,
+      posterUrl: note && !note.includes('empty-poster') ? note : null,
       posted: Date.parse(tag('pubDate')) || 0,
     });
   }
@@ -58,7 +49,7 @@ export default {
     const old = state?.user === user ? state.films : [];
     const xml = await grab(ctx, `https://letterboxd.com/${user.toLowerCase()}/rss/`, 'text');
     const good = xml?.includes('<rss');
-    return { ...state, user, triedAt: ctx.now, okAt: good ? ctx.now : state?.okAt ?? null, films: good ? merge(old, readFeed(xml)) : old };
+    return { ...state, user, triedAt: ctx.now, okAt: good ? ctx.now : state?.okAt ?? null, films: good ? merge(old, readFilms(xml)) : old };
   },
 
   block(state, { now, env, today }) {

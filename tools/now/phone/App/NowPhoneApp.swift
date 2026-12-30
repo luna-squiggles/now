@@ -19,8 +19,6 @@ struct NowPhoneApp: App {
 
 struct Home: View {
     @State private var sync = Sync.shared
-    @AppStorage("line") private var line = ""
-    @AppStorage("items") private var items = ""
     @AppStorage("location") private var location = true
     @AppStorage("steps") private var steps = true
     @AppStorage("music") private var music = true
@@ -31,13 +29,6 @@ struct Home: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("What I'm up to") {
-                    TextField("One line", text: $line, axis: .vertical)
-                    TextField("A list, one thing per line", text: $items, axis: .vertical).lineLimit(3...10)
-                    Button("Put it on my page") {
-                        Task { await sync.send(upTo: .init(text: String(line.prefix(280)), items: Make.items(items)), asked: true) }
-                    }.disabled(line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || sync.busy)
-                }
                 Section {
                     Toggle("City", isOn: $location)
                     Toggle("Steps", isOn: $steps)

@@ -7,14 +7,13 @@ struct Payload: Codable, Equatable {
     struct Steps: Codable, Equatable { var asOf, timezone: String; var replace: Bool?; var days: [Day] }
     struct Song: Codable, Equatable { var track, artist: String; var album, storeId, playedAt: String? }
     struct Artist: Codable, Equatable { var name: String; var plays: Int }
-    struct Music: Codable, Equatable { var at: String; var playing: Song?; var recent: [Song]; var topArtists: [Artist] }
-    struct UpTo: Codable, Equatable { var text: String; var items: [String] }
+    struct Music: Codable, Equatable { var at: String; var playing: Song?; var recent: [Song]; var topArtists: [Artist]; var listened: Listened? }
+    struct Listened: Codable, Equatable { struct Day: Codable, Equatable { var date: String; var minutes: Double }; var since: String; var days: [Day] }
 
     var location: Place?
     var steps: Steps?
     var music: Music?
-    var upTo: UpTo?
-    var isEmpty: Bool { location == nil && steps == nil && music == nil && upTo == nil }
+    var isEmpty: Bool { location == nil && steps == nil && music == nil }
 }
 
 enum Make {
@@ -39,10 +38,6 @@ enum Make {
         return calendar.date(byAdding: .day, value: full ? -7 : -8, to: from)!
     }
 
-    static func items(_ text: String) -> [String] {
-        text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.prefix(10).map { String($0.prefix(120)) }
-    }
-
     static func topArtists(_ plays: [(artist: String, count: Int)]) -> [Payload.Artist] {
         Dictionary(plays.map { ($0.artist, $0.count) }, uniquingKeysWith: +).filter { $0.value > 0 && !$0.key.isEmpty }
             .map { Payload.Artist(name: String($0.key.prefix(200)), plays: $0.value) }
@@ -55,5 +50,37 @@ enum Make {
         guard let u = URL(string: s.contains("://") ? s : "https://" + s), let host = u.host() else { return nil }
         guard u.scheme == "https" || (u.scheme == "http" && host == "localhost") else { return nil }
         return URL(string: "/now/ingest", relativeTo: u)?.absoluteURL
+    }
+}
+
+/// Time spent on songs from your library, worked out by looking at how many times each has been
+/// played, and looking again later. Starts at the first look: nothing before that is counted.
+struct Listening: Codable, Equatable {
+    struct Song { var id: UInt64, plays: Int, seconds: Double, last: Date? }
+
+    var since: Date
+    var plays: [UInt64: Int]
+    var minutes: [String: Double] = [:]
+
+    init(first songs: [Song], now: Date) {
+        since = now
+        plays = Dictionary(songs.map { ($0.id, $0.plays) }, uniquingKeysWith: max)
+    }
+
+    /// Adds each newly finished play, at the song's full length, to the day it was last played.
+    mutating func look(_ songs: [Song], zone: TimeZone, now: Date) {
+        for s in songs {
+            defer { plays[s.id] = s.plays }
+            // A song that's new here could have been played before counting began, so it only sets a start.
+            guard let before = plays[s.id], s.plays > before, let last = s.last, last >= since, last <= now else { continue }
+            let day = Make.date(last, zone)
+            minutes[day] = min(1440, minutes[day, default: 0] + Double(s.plays - before) * s.seconds / 60)
+        }
+        let oldest = Make.date(now.addingTimeInterval(-50 * 86400), zone)
+        minutes = minutes.filter { $0.key >= oldest } // the site keeps the rest
+    }
+
+    func payload(_ zone: TimeZone) -> Payload.Listened {
+        .init(since: Make.date(since, zone), days: minutes.filter { $0.key >= Make.date(since, zone) }.sorted { $0.key < $1.key }.map { .init(date: $0.key, minutes: ($0.value * 10).rounded() / 10) })
     }
 }

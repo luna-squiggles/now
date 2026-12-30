@@ -62,9 +62,9 @@ export const past = (ms, now, what, oldest = Infinity) => {
 export const iso = ms => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
 
 /** Fetch with a time limit and an honest name. Null when it fails for any reason. */
-export async function grab(ctx, url, type = 'json') {
+export async function grab(ctx, url, type = 'json', options = {}) {
   try {
-    const r = await ctx.fetch(url, { signal: AbortSignal.timeout(4000), headers: { 'user-agent': 'now-page/1.0 (personal website)' } });
+    const r = await ctx.fetch(url, { ...options, signal: AbortSignal.timeout(4000), headers: { 'user-agent': 'now-page/1.0 (personal website)', ...options.headers } });
     if (!r.ok) return null;
     return await r[type]();
   } catch { return null; }

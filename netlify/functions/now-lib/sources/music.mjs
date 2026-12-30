@@ -1,10 +1,28 @@
 // Music from the phone's Music app. Cover art and links come from Apple's public
 // lookup, by the song's catalogue number.
-import { DAY, HOUR, MINUTE, grab, instant, iso, list, match, maybe, number, object, past, text } from '../util.mjs';
+import { Bad, DAY, MINUTE, addDays, date, grab, instant, iso, list, localDate, match, maybe, number, object, past, text } from '../util.mjs';
 
 const song = { track: text(200), artist: text(200), album: maybe(text(200)), storeId: maybe(match(/^\d{1,20}$/, 'a store number')) };
 const same = (a, b) => a.track === b.track && a.artist === b.artist;
 const onlyFrom = (url, host) => { try { const u = new URL(url); return u.protocol === 'https:' && host.test(u.hostname) ? url : null; } catch { return null; } };
+
+// Minutes per day, counted by the phone as songs are finished. The phone's own count for a day only
+// grows, so the larger number is the newer one; after a reinstall it can't undo what's here.
+function tally(sent, old, tomorrow) {
+  if (!sent) return old ?? null;
+  const days = { ...old?.days };
+  for (const d of sent.days) {
+    if (d.date > tomorrow || d.date < sent.since) throw new Bad('music.listened: a day outside what was measured');
+    days[d.date] = Math.max(days[d.date] ?? 0, d.minutes);
+  }
+  return { since: old && old.since < sent.since ? old.since : sent.since, days };
+}
+
+function hours(listened, today) {
+  if (!listened) return null;
+  const sum = from => Math.round(Object.entries(listened.days).reduce((t, [d, m]) => (d >= from && d <= today ? t + m : t), 0) / 6) / 10;
+  return { week: sum(addDays(today, -6)), month: sum(today.slice(0, 8) + '01'), year: sum(today.slice(0, 5) + '01-01'), since: listened.since };
+}
 
 export default {
   key: 'music',
@@ -14,6 +32,7 @@ export default {
       at: instant, playing: maybe((v, w) => object(v, song, w)),
       recent: list((v, w) => object(v, { ...song, playedAt: instant }, w), 50),
       topArtists: list((v, w) => object(v, { name: text(200), plays: number(1, 1e6, true) }, w), 20),
+      listened: maybe((v, w) => object(v, { since: date, days: list((d, x) => object(d, { date, minutes: number(0, 1440) }, x), 60) }, w)),
     }, 'music');
     const at = past(p.at, now, 'music.at', 40 * DAY);
     if (state && at <= state.at) return state;
@@ -23,7 +42,7 @@ export default {
       ...(state?.recent ?? []), // songs outside the library are only seen while they play, so keep them
     ].sort((a, b) => b.playedAt - a.playedAt);
     const recent = heard.filter((r, i) => heard.findIndex(x => same(x, r)) === i).slice(0, 10);
-    return { at, playing: !!p.playing, recent, topArtists: p.topArtists, links: state?.links ?? {} };
+    return { at, playing: !!p.playing, recent, topArtists: p.topArtists, links: state?.links ?? {}, listened: tally(p.listened, state?.listened, localDate(now + DAY, 'UTC')) };
   },
 
   due: state => !!state?.recent.some(r => r.storeId && !(r.storeId in state.links)),
@@ -44,12 +63,12 @@ export default {
     return { ...state, links };
   },
 
-  block(state, { now }) {
+  block(state, { now, today }) {
     if (!state?.recent.length || now - state.at > 7 * DAY) return null;
     const recent = state.recent.map(r => ({
       track: r.track, artist: r.artist, album: r.album ?? '', playedAt: iso(r.playedAt),
       artworkUrl: state.links[r.storeId]?.artworkUrl ?? null, url: state.links[r.storeId]?.url ?? null,
     }));
-    return { nowPlaying: state.playing && now - state.at < 10 * MINUTE, ...recent[0], recent, topArtists: state.topArtists };
+    return { nowPlaying: state.playing && now - state.at < 10 * MINUTE, ...recent[0], recent, topArtists: state.topArtists, hours: hours(state.listened, today) };
   },
 };

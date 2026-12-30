@@ -10,11 +10,13 @@ const track = { track: s, artist: s, album: s, artworkUrl: link, url: link, play
 const totals = { total: n, dailyAverage: n };
 const met = { count: n, hours: n };
 
+const route = { from: s, fromCity: s, fromLat: n, fromLon: n, to: s, toCity: s, toLat: n, toLon: n, count: n, lastDate: s };
+
 const year = {
   daysElapsed: n, daysInYear: n, daysKnown: n,
   countries: each({ country: s, countryCode: s, days: n, firstDay: s, cities: v => (Array.isArray(v) ? v.map(s) : []) }, 250),
   timeline: each({ from: s, to: s, countryCode: s, city: s }, 400),
-  flights: { count: n, distanceKm: n, hoursInAir: n, airports: n, airlines: n },
+  flights: { count: n, distanceKm: n, hoursInAir: n, airports: n, airlines: n, routes: each(route, 1000) },
 };
 
 export const CONTRACT = {
@@ -27,10 +29,11 @@ export const CONTRACT = {
     current: { from: s, fromCity: s, to: s, toCity: s, airline: s, number: s, departedAt: s, arrivesAt: s, distanceKm: n, aircraft: s },
     latest: landed, recent: each(landed, 5),
   },
-  music: { nowPlaying: b, ...track, recent: each(track, 10), topArtists: each({ name: s, plays: n }, 10) },
+  music: { nowPlaying: b, ...track, recent: each(track, 10), topArtists: each({ name: s, plays: n }, 10), hours: { week: n, month: n, year: n, since: s } },
   films: { recent: each({ title: s, year: n, watchedOn: s, rating: n, url: link, posterUrl: link }, 10), yearCount: n },
   meetings: { week: met, month: met, year: met, updatedAt: s },
-  upTo: { text: s, updatedAt: s, items: v => (Array.isArray(v) ? v.slice(0, 10).map(s) : []) },
+  writing: { title: s, url: link, publishedOn: s, publication: s },
+  code: { week: n, month: n, year: n, days: each({ date: s, count: n }, 7) },
 };
 
 export function pick(shape, value) {

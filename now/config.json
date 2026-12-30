@@ -11,5 +11,5 @@
     { "name": "Violet and lime", "ink": "#1b0c40", "sky": "#9d7dff", "sun": "#ff6440", "land": "#7fe03c", "glass": "#b9a2ff", "paper": "#f3f0f2" }
   ],
   "units": { "distance": "km", "temperature": "C" },
-  "cubes": ["flight", "location", "weather", "upTo", "steps", "countries", "days", "flights", "music", "films", "meetings"]
+  "cubes": ["flight", "location", "weather", "steps", "countries", "days", "flights", "music", "films", "meetings", "writing", "code"]
 }

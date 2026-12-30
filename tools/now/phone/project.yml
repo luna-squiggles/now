@@ -30,7 +30,7 @@ targets:
         NSHealthShareUsageDescription: Sends your step count for each day to your own /now page.
         NSLocationWhenInUseUsageDescription: Works out which city you are in. Only the city and country leave your phone.
         NSLocationAlwaysAndWhenInUseUsageDescription: Keeps your page's city right while the app is closed. Only the city and country leave your phone.
-        NSAppleMusicUsageDescription: Sends the songs you played last, and your most played artists, to your own /now page.
+        NSAppleMusicUsageDescription: Sends the songs you played last, your most played artists and how long you listen to your own /now page.
     entitlements:
       path: build/NowPhone.entitlements
       properties:

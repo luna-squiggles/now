@@ -4,6 +4,7 @@
 // record from the phone, or a flight's two ends. Days between two pieces of evidence
 // are filled only when a flight brackets the stay (landed in X, next left from X) and
 // everything in between agrees. Everything else stays unknown.
+import airports from './airports.json' with { type: 'json' };
 import { DAY, addDays, countryName, dayNumber, daysInYear, localDate } from './util.mjs';
 
 const LONGEST_FILL = 90; // days. Longer than this without a record is a guess.
@@ -86,8 +87,23 @@ export function yearsBlock(map, flights, today, firstYear) {
       flights: flown && {
         count: flown.length, distanceKm: Math.round(sum('distanceKm')), hoursInAir: Math.round(sum('durationMin') / 6) / 10,
         airports: new Set(flown.flatMap(f => [f.from, f.to])).size, airlines: new Set(flown.map(f => f.airline).filter(Boolean)).size,
+        routes: routes(flown),
       },
     };
   }
   return Object.keys(out).length ? out : null;
+}
+
+/** One row per direction, busiest first. An airport missing from the table is left off the map. */
+function routes(flown) {
+  const rows = new Map();
+  for (const f of flown) {
+    const a = airports[f.from], b = airports[f.to], key = `${f.from}>${f.to}`;
+    if (!a || !b) continue;
+    const row = rows.get(key) ?? { from: f.from, fromCity: f.fromCity, fromLat: a[0], fromLon: a[1], to: f.to, toCity: f.toCity, toLat: b[0], toLon: b[1], count: 0, lastDate: f.date };
+    row.count++;
+    if (f.date > row.lastDate) row.lastDate = f.date;
+    rows.set(key, row);
+  }
+  return [...rows.values()].sort((a, b) => b.count - a.count || (a.lastDate < b.lastDate ? 1 : -1));
 }
