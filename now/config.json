@@ -1,0 +1,15 @@
+{
+  "name": "Robin",
+  "title": "Robin, now",
+  "description": "Where I am, what I'm up to, and how the year is going.",
+  "homeUrl": "/",
+  "palette": {
+    "ink": "#2f3231",
+    "dusk": "#78566f",
+    "clay": "#bb796a",
+    "duckEgg": "#9fb8b6",
+    "paper": "#e8e1e7"
+  },
+  "units": { "distance": "km", "temperature": "C" },
+  "cubes": ["flight", "location", "weather", "upTo", "steps", "countries", "days", "flights", "music", "films", "meetings"]
+}
