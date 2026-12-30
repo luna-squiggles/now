@@ -45,7 +45,7 @@ struct Home: View {
                             Task { await sync.askPermission(); await sync.send(asked: true); started = sync.hasSent; starting = false }
                         }
                         .disabled(missing != nil || starting || sync.busy)
-                    } header: { Text("2. Start") } footer: { Text(missing ?? (starting || sync.hasTried ? sync.status : "iPhone will ask about location, health and music.")) }
+                    } header: { Text("2. Start") } footer: { Text(missing ?? (starting || sync.hasTried ? sync.status : "iPhone will ask about location, health and music. If Health asks how much to share, choose All Recorded Data, or most of the year will be missing.")) }
                 } else {
                     Section {
                         Button("Send now") { Task { await sync.send(asked: true) } }.disabled(sync.busy)

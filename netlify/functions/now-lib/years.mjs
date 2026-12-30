@@ -5,7 +5,6 @@
 // are filled only when a flight brackets the stay (landed in X, next left from X) and
 // everything in between agrees. Everything else stays unknown.
 import airports from './airports.json' with { type: 'json' };
-import { centre } from './centre.mjs';
 import { DAY, addDays, countryName, dayNumber, daysInYear, localDate } from './util.mjs';
 
 const SEA = 'XZ'; // a day at sea is known, but belongs to no country
@@ -59,7 +58,7 @@ export function dayMap({ location, flights, days: hand }, today) {
   return map;
 }
 
-export function yearsBlock(map, flights, today, firstYear) {
+export function yearsBlock(map, flights, today, firstYear, centre = null) {
   const thisYear = +today.slice(0, 4);
   const landed = flights?.flights.map(f => ({ ...f, date: localDate(f.landedAt, f.toTimezone) })) ?? null;
   const out = {};
@@ -87,7 +86,7 @@ export function yearsBlock(map, flights, today, firstYear) {
       daysAtSea: dates.filter(d => map[d].countryCode === SEA).length,
       countries: [...countries.values()].sort((a, b) => b.days - a.days || (a.firstDay < b.firstDay ? -1 : 1)),
       timeline,
-      centre: centre(dates.map(d => [d, map[d]])),
+      centre: centre && centre(dates.map(d => [d, map[d]])),
       flights: flown && {
         count: flown.length, distanceKm: Math.round(sum('distanceKm')), hoursInAir: Math.round(sum('durationMin') / 6) / 10,
         airports: new Set(flown.flatMap(f => [f.from, f.to])).size, airlines: new Set(flown.map(f => f.airline).filter(Boolean)).size,

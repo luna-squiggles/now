@@ -36,6 +36,7 @@ const username = env => (/^\w{1,40}$/.test(env.LETTERBOXD_USERNAME ?? '') ? env.
 
 export default {
   key: 'films',
+  version: 1,
 
   // By hand, for anyone without Letterboxd: the whole list each time.
   accept: (payload, state) => ({

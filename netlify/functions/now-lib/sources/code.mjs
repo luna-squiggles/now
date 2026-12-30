@@ -28,6 +28,7 @@ async function fromApi(ctx, login) {
 
 export default {
   key: 'code',
+  version: 1,
   due: (state, { now, env }) => !!user(env) && (state?.user !== user(env) || now - state.triedAt > HOUR),
   async refresh(state, ctx) {
     const login = user(ctx.env);

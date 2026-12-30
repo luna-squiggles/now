@@ -31,6 +31,7 @@ async function count(posts, old, ctx, feed) {
   if (from > year) {
     const map = await grab(ctx, new URL('/sitemap.xml', feed).href, 'text');
     if (map && isWholeBlog(map, posts)) from = 0;
+    else console.error(`now: writing: the sitemap ${map ? 'lists posts the feed leaves out' : 'could not be read'}, so the year's words can't be counted`);
   }
   return { from, posts: { ...kept, ...Object.fromEntries(posts.map(p => [p.at, p.words])) } };
 }
@@ -47,6 +48,7 @@ function words(counted, today, now) {
 
 export default {
   key: 'writing',
+  version: 2,
   due: (state, { now, env }) => !!feedOf(env) && (state?.feed !== feedOf(env) || now - state.triedAt > HOUR),
   async refresh(state, ctx) {
     const feed = feedOf(ctx.env), old = state?.feed === feed ? state : null, xml = await grab(ctx, feed, 'text');

@@ -3,6 +3,8 @@
 // A source is { key, accept?, due?, refresh?, block? }:
 //   accept(payload, state, ctx)  checks what was sent and returns the new state
 //   due(state, ctx), refresh(state, ctx)  fetch from somewhere else, when it's time
+//   version  add one when refresh() starts storing something new: what's stored is then fetched
+//     again at the next visit, not when its hour is up
 //   block(state, ctx)  the public block, or null when there's nothing honest to show
 // To leave a source out, delete its line here.
 import { allowed } from './auth.mjs';
@@ -43,6 +45,9 @@ async function readAll(store) {
 
 const quietly = async (label, f) => { try { return await f(); } catch (e) { console.error(`now: ${label} failed (${e.name})`); return null; } };
 
+/** Whether to fetch now: when the source says so, or when it's set up but was stored by an older version. */
+const needs = (s, state, ctx) => s.due(state, ctx) || !!(s.version && state && state.v !== s.version && s.due(null, ctx));
+
 /** Builds the whole public document. deps: { store, now, env, fetch, config } */
 export async function build({ store, now, env, fetch, config }) {
   const states = await readAll(store);
@@ -52,21 +57,27 @@ export async function build({ store, now, env, fetch, config }) {
   ctx.location = await quietly('location', () => location.block(states.location, ctx));
 
   await Promise.all(SOURCES.filter(s => s.refresh).map(s => quietly(s.key + ' refresh', async () => {
-    if (!s.due(states[s.key], ctx)) return;
+    if (!needs(s, states[s.key], ctx)) return;
     // Works from what's stored at that moment, so new data arriving meanwhile isn't lost.
-    await update(store, s.key, async state => (s.due(state, ctx) ? (states[s.key] = await s.refresh(state, ctx)) : undefined));
+    await update(store, s.key, async state => {
+      if (!needs(s, state, ctx)) return undefined;
+      const next = await s.refresh(state, ctx);
+      return states[s.key] = s.version ? { ...next, v: s.version } : next; // marked even if the fetch failed, so a refusal isn't retried on every visit
+    });
   })));
 
   const out = { updatedAt: iso(now) };
   for (const s of SOURCES) if (s.block) out[s.key] = s === location ? ctx.location : await quietly(s.key, () => s.block(states[s.key], ctx));
-  out.years = await quietly('years', () => yearsBlock(ctx.days, states.flights, today, config.firstYear ?? +today.slice(0, 4)));
 
   // A cube left out of config.json is left out of the public data as well.
   const shows = (...cubes) => !config.cubes || cubes.some(c => config.cubes.includes(c));
+  out.years = await quietly('years', async () => {
+    const centre = shows('centre') ? (await import('./centre.mjs')).centre : null; // its tables are big, so only when it's shown
+    return yearsBlock(ctx.days, states.flights, today, config.firstYear ?? +today.slice(0, 4), centre);
+  });
   for (const key of ['location', 'weather', 'steps', 'music', 'films', 'meetings', 'writing', 'code', 'tabs', 'climbed', 'dictated', 'claude']) if (!shows(key)) out[key] = null;
   if (!shows('countries', 'days', 'flights', 'centre')) out.years = null;
   for (const y of Object.values(out.years ?? {})) {
-    if (!shows('centre')) y.centre = null;
     if (!shows('countries', 'days', 'flights')) Object.assign(y, { countries: [], timeline: [], flights: null });
   }
   if (!shows('flight') && out.flights) out.flights.current = null;
