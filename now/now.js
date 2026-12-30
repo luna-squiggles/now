@@ -60,6 +60,9 @@ const picture = src => { // printed as a halftone, ink on clay: see .photo in no
   const wrap = el('div', 'photo'); const im = el('img'); im.alt = ''; im.referrerPolicy = 'no-referrer'; im.decoding = 'async'; im.onerror = () => { wrap.remove(); print(); }; im.src = src; wrap.append(el('div', 'screen', im)); return wrap; };
 const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/[øØ]/g, 'o').replace(/[łŁ]/g, 'l').replace(/[æÆ]/g, 'ae').replace(/[đĐð]/g, 'd').replace(/ı/g, 'i');
 
+/* The month and the year to date, or only the month while the two are the same: all of January, and any year that's just begun */
+const toDate = (ref, month, year, get) => [[`in ${inUTC(ref, { month: 'long' })}`, month], [`in ${ref.slice(0, 4)}`, year]].filter(([, v]) => get(v) !== null).filter(([, v], i, a) => !i || (ref.slice(5, 7) !== '01' && a.some(([, m]) => m !== v && get(m) !== get(v))));
+
 /* ---------- Colour ---------- */
 const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
 const light = h => rgb(h).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((a, v, i) => a + v * [.2126, .7152, .0722][i], 0);
@@ -277,6 +280,7 @@ const MAKE = {
     if (feels !== null && deg(feels) !== deg(t)) e.append(el('p', '', `Feels like ${deg(feels)}°.`));
     if (hi !== null && lo !== null) e.append(el('p', '', `High ${deg(hi)}°, low ${deg(lo)}°.`));
     const hm = /^\d\d:\d\d$/; if (hm.test(T.sunrise) && hm.test(T.sunset)) e.append(el('p', '', `Sun up ${T.sunrise}, down ${T.sunset}.`));
+    e.append(el('p', '', linked('Weather by Open-Meteo', 'https://open-meteo.com/'))); // its licence asks for this credit wherever the weather is shown
     const c = num(T.code) ?? -1;
     const kind = c < 0 ? 'none' : c < 2 ? 'clear' : c < 4 ? 'cloud' : c < 50 ? 'fog' : c < 70 || (c > 79 && c < 83) ? 'rain' : c < 80 || (c > 84 && c < 87) ? 'snow' : 'storm';
     if (kind === 'none') sky.remove();
@@ -309,7 +313,7 @@ const MAKE = {
   steps(d) {
     const S = d.steps; if (!S) return null;
     const day = dayOf(S.asOf), n = num(S.today), week = list(S.week?.days).filter(x => isDay(x.date) && num(x.steps) !== null).slice(-7), ref = day || today();
-    const avg = [[old(ref) ? 'that week' : 'this week', S.week], [`in ${inUTC(ref, { month: 'long' })}`, S.month], [`in ${ref.slice(0, 4)}`, S.year]].map(([l, v]) => [l, num(v?.dailyAverage)]).filter(v => v[1]);
+    const mean = v => num(v?.dailyAverage) || null, avg = [[old(ref) ? 'that week' : 'this week', S.week], ...toDate(ref, S.month, S.year, mean)].map(([l, v]) => [l, mean(v)]).filter(v => v[1]);
     if (n === null && !week.length && !avg.length) return null;
     const e = el('section', 'block steps'), words = el('p'); let big = null, chart = null;
     if (n !== null) e.append(big = el('p', 'ink', String(Math.round(n))), el('h2', '', ref === today() ? (n === 1 ? 'step today' : 'steps today') : `steps on ${niceDay(ref)}`)); else e.append(el('h2', '', 'Steps'));
@@ -377,7 +381,7 @@ const MAKE = {
       const live = M.nowPlaying === true && !old(dayOf(d.updatedAt)), by = str(M.artist, 100);
       words.append(el('h2', track.length > 36 ? 'long' : '', live ? "I'm playing " : 'I last played ', linked(track, safe(M.url, 'music')))); if (by) words.append(el('p', '', `By ${by}${!live && old(when) ? `, on ${niceDay(when)}` : ''}.`));
     } else words.append(el('h2', '', 'Music'));
-    if (tops.length) words.append(el('p', '', `Lots of ${and(tops)} lately.`));
+    if (tops.length) words.append(el('p', '', `Most played: ${and(tops)}.`));
     e.append(art, words);
     return { id: 'music', el: e, hue: 'dusk', w: [11, 11, 12],
       paint(p, u, b, R) {
@@ -406,7 +410,7 @@ const MAKE = {
     const e = el('section', 'block meetings'), ref = dayOf(M.updatedAt) || today(), late = old(ref); let big = null;
     const time = v => num(v.hours) ? `, ${many(v.hours, 'hour')}` : '';
     if (wk) e.append(big = el('p', 'ink', n0(wk.count)), el('h2', '', `${wk.count === 1 ? 'meeting' : 'meetings'} ${late ? `in the week to ${niceDay(ref)}` : 'this week'}${time(wk)}`)); else e.append(el('h2', '', 'Meetings'));
-    for (const [v, l] of [[M.month, inUTC(ref, { month: 'long' })], [M.year, ref.slice(0, 4)]]) if (ok(v)) e.append(el('p', '', `${n0(v.count)} in ${l}${time(v)}.`));
+    for (const [l, v] of toDate(ref, M.month, M.year, v => ok(v) ? `${v.count} ${num(v.hours)}` : null)) e.append(el('p', '', `${n0(v.count)} ${l}${time(v)}.`));
     return { id: 'meetings', el: e, hue: 'clay', w: [8, 8, 10],
       paint(p, u, b, R) { const t = u * .7; p.box(CLAY, b.x, b.y, b.w, b.h, R * 1.25); p.cut(CLAY, b.x + t, b.y + t, b.w - 2 * t, b.h - 2 * t, R * .75); if (big) setInk(p, INK, big); } };
   },
@@ -488,7 +492,7 @@ function layout() {
   if (phone) T.fit(N, 9, 4.33); else { T.fit(inner - me.W[size] - 1, 6, 6); if (T.s < 3) T.fit(inner, 7, 5); }
   const measure = (b, w) => { b.w = w; b.el.style.width = w * U - 2 * gap + 'px'; b.el.style.height = 'auto'; fitNumber(b.el); b.size?.(U); b.h = Math.max(tall(b.el), b.bare ? 0 : Math.round(w * .5)); return { w, h: b.h }; };
   for (const b of blocks) if (b !== T) { const w = Math.min(inner, b.W[size]); b.sizes = phone || b.bare || b === me ? [] : [1, 2].filter(k => w + k <= inner).map(k => measure(b, w + k)); b.sizes.push(measure(b, w)); }
-  const Y = by.countries; if (Y) { const spare = yearHeight(Y, tall) - Y.h; if (spare > 0) { Y.h += spare; if (Y.rows && Y.rows < 8) Y.el.style.setProperty('--cube', Math.min(Y.rows > 1 ? 3 : 5.4, +Y.el.style.getPropertyValue('--cube') + (spare - .2) / Y.rows)); } Y.sizes = [{ w: Y.w, h: Y.h }]; }
+  const Y = by.countries; if (Y) { const spare = yearHeight(Y, tall) - Y.h; if (spare > 0) { Y.h += spare; if (Y.rows && Y.rows < 8) Y.el.style.setProperty('--cube', Math.min(Y.rows > 1 ? 3 : 6.9, +Y.el.style.getPropertyValue('--cube') + (Y.h - (Y.el.offsetHeight + 2 * gap) / U - .1) / Y.rows)); } Y.sizes = [{ w: Y.w, h: Y.h }]; }
   const rest = blocks.filter(b => b !== T && b !== me && b !== F); let placed;
   if (phone) { // one after another, leaning left then right, with the year running down whichever side is free
     const run = air => { let r = 1; const out = [T, me, ...rest].map((b, i) => { const q = { id: b.id, w: b.w, h: b.h, c: b === T ? Math.floor((N - b.w) / 2) : i % 2 ? 0 : N - b.w, r }; r += b.h + (b === T ? 1 : air); return q; }); return { out, bottom: r - air }; };
@@ -542,7 +546,7 @@ function print(from) { press.print(W, H, drawing(state()), from === 'paper' ? ()
 
 /* ---------- Which day is that? One control for the whole year: point, tap, or use the arrow keys ---------- */
 const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
-let day = -1, ring = null, tapped = -1;
+let day = -1, ring = null, tapped = -1, touch = 'mouse'; // WebKit can call the click after a tap a mouse, so go by what pressed down
 const lastDay = () => Math.max(0, years[year].elapsed - 1);
 function dressDays() {
   daysEl.hidden = !showDays(); daysEl.textContent = ''; if (daysEl.hidden) return;
@@ -567,8 +571,9 @@ function hideLabel() { day = -1; label.hidden = true; if (ring) ring.hidden = tr
 const dayAt = e => { const b = sheet.getBoundingClientRect(), x = Math.floor((e.clientX - b.left) / U), y = Math.floor((e.clientY - b.top) / U); return cells.findIndex(c => c[0] === x && c[1] === y); };
 daysEl.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { const i = dayAt(e); if (i !== day) showDay(i); } });
 daysEl.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') hideLabel(); });
+daysEl.addEventListener('pointerdown', e => { touch = e.pointerType; });
 daysEl.addEventListener('mousedown', e => e.preventDefault()); // pointing at a day shouldn't take the focus
-daysEl.addEventListener('click', e => { if (e.pointerType === 'mouse') return; const i = dayAt(e); if (i < 0 || i === tapped) { tapped = -1; hideLabel(); } else { tapped = i; showDay(i); } });
+daysEl.addEventListener('click', e => { if (touch === 'mouse') return; const i = dayAt(e); if (i < 0 || i === tapped) { tapped = -1; hideLabel(); } else { tapped = i; showDay(i); } });
 document.addEventListener('click', e => { if (!daysEl.contains(e.target)) { tapped = -1; hideLabel(); } });
 daysEl.addEventListener('focus', () => showDay(day < 0 ? lastDay() : day));
 daysEl.addEventListener('blur', hideLabel);
