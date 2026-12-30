@@ -1,0 +1,51 @@
+name: NowPhone
+options:
+  deploymentTarget: { iOS: "26.0" }
+  createIntermediateGroups: true
+configFiles: { Debug: Shared.xcconfig, Release: Shared.xcconfig }
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    TARGETED_DEVICE_FAMILY: "1"
+    SWIFT_EMIT_LOC_STRINGS: NO
+targets:
+  NowPhone:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(NOW_BUNDLE_ID)
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleDisplayName: Now
+        UILaunchScreen: {}
+        UIBackgroundModes: [location, fetch]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+        NSHealthShareUsageDescription: Sends your step count for each day to your own /now page.
+        NSLocationWhenInUseUsageDescription: Works out which city you are in. Only the city and country leave your phone.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Keeps your page's city right while the app is closed. Only the city and country leave your phone.
+        NSAppleMusicUsageDescription: Sends the songs you played last, and your most played artists, to your own /now page.
+    entitlements:
+      path: build/NowPhone.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.background-delivery: true
+  NowPhoneTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies: [{ target: NowPhone }]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(NOW_BUNDLE_ID).tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  NowPhone:
+    build: { targets: { NowPhone: all, NowPhoneTests: [test] } }
+    test: { targets: [NowPhoneTests] }

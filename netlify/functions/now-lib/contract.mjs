@@ -1,0 +1,40 @@
+// The only fields that can ever leave the server. Anything not listed here is dropped.
+const s = v => (typeof v === 'string' ? v.slice(0, 300) : null);
+const n = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const b = v => v === true;
+const link = v => { try { return new URL(v).protocol === 'https:' ? v : null; } catch { return null; } };
+const each = (shape, max) => v => (Array.isArray(v) ? v.slice(0, max).map(x => pick(shape, x)) : []);
+
+const landed = { from: s, fromCity: s, to: s, toCity: s, airline: s, number: s, date: s, distanceKm: n, durationMin: n, delayMin: n, aircraft: s };
+const track = { track: s, artist: s, album: s, artworkUrl: link, url: link, playedAt: s };
+const totals = { total: n, dailyAverage: n };
+const met = { count: n, hours: n };
+
+const year = {
+  daysElapsed: n, daysInYear: n, daysKnown: n,
+  countries: each({ country: s, countryCode: s, days: n, firstDay: s, cities: v => (Array.isArray(v) ? v.map(s) : []) }, 250),
+  timeline: each({ from: s, to: s, countryCode: s, city: s }, 400),
+  flights: { count: n, distanceKm: n, hoursInAir: n, airports: n, airlines: n },
+};
+
+export const CONTRACT = {
+  updatedAt: s,
+  location: { city: s, country: s, countryCode: s, timezone: s, since: s, updatedAt: s },
+  weather: { tempC: n, feelsLikeC: n, code: n, summary: s, isDay: b, highC: n, lowC: n, sunrise: s, sunset: s },
+  steps: { today: n, asOf: s, week: { ...totals, days: each({ date: s, steps: n }, 7) }, month: totals, year: totals },
+  years: v => (v ? Object.fromEntries(Object.entries(v).filter(([k]) => /^\d{4}$/.test(k)).map(([k, y]) => [k, pick(year, y)])) : null),
+  flights: {
+    current: { from: s, fromCity: s, to: s, toCity: s, airline: s, number: s, departedAt: s, arrivesAt: s, distanceKm: n, aircraft: s },
+    latest: landed, recent: each(landed, 5),
+  },
+  music: { nowPlaying: b, ...track, recent: each(track, 10), topArtists: each({ name: s, plays: n }, 10) },
+  films: { recent: each({ title: s, year: n, watchedOn: s, rating: n, url: link, posterUrl: link }, 10), yearCount: n },
+  meetings: { week: met, month: met, year: met, updatedAt: s },
+  upTo: { text: s, updatedAt: s, items: v => (Array.isArray(v) ? v.slice(0, 10).map(s) : []) },
+};
+
+export function pick(shape, value) {
+  if (typeof shape === 'function') return shape(value);
+  if (!value || typeof value !== 'object') return null;
+  return Object.fromEntries(Object.entries(shape).map(([k, sub]) => [k, pick(sub, value[k])]));
+}

@@ -1,0 +1,62 @@
+// Sends landed flights and meeting totals from this Mac to your /now page.
+//   node tools/now/mac/sync.mjs --dry-run   shows counts, sends nothing
+// Settings: ~/.config/now/sync.json, for example
+//   { "url": "https://example.com/now/ingest", "flighty": true, "granolaEmail": "" }
+// Secrets are in the Keychain: see the README. NowSync.app passes calendar times in on stdin.
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { FLIGHTY, readFlights, sort } from './flighty.mjs';
+import { readNotes } from './granola.mjs';
+import { totals } from './meetings.mjs';
+import { addDays } from '../../../netlify/functions/now-lib/util.mjs';
+
+const dry = process.argv.includes('--dry-run'), folder = join(homedir(), '.config/now');
+const file = name => join(folder, name);
+const read = (name, other) => (existsSync(file(name)) ? JSON.parse(readFileSync(file(name), 'utf8')) : other);
+const secret = name => {
+  try { return execFileSync('/usr/bin/security', ['find-generic-password', '-s', 'now-page', '-a', name, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; }
+};
+const settings = read('sync.json', {});
+const { firstYear = new Date().getFullYear() } = JSON.parse(readFileSync(new URL('../../../now/config.json', import.meta.url), 'utf8'));
+const now = Date.now(), body = {}, problems = [];
+const attempt = async (name, f) => { try { await f(); } catch (e) { problems.push(`${name}: ${e.message}`); } };
+
+if (settings.flighty !== false && existsSync(FLIGHTY)) await attempt('flights', () => {
+  const found = sort(readFlights(), now, firstYear);
+  if (found.flights.length) body.flights = found;
+});
+
+const calendar = process.argv.includes('--calendar') ? JSON.parse(readFileSync(0, 'utf8')) : null;
+await attempt('meetings', async () => {
+  const key = settings.granolaEmail && secret('granola');
+  let notes = [];
+  if (key) {
+    const since = addDays(`${new Date().getFullYear()}-01-01`, -7);
+    const kept = await readNotes({ key, email: settings.granolaEmail, since, cache: read('granola.json', {}) });
+    if (!dry) { mkdirSync(folder, { recursive: true, mode: 0o700 }); writeFileSync(file('granola.json'), JSON.stringify(kept), { mode: 0o600 }); }
+    notes = Object.values(kept);
+  }
+  if (calendar || key) body.meetings = totals(calendar ?? [], notes, now, Intl.DateTimeFormat().resolvedOptions().timeZone);
+});
+
+const days = read('days.json', null); // corrections by hand: [{ "from", "to", "countryCode", "city" }]
+if (days) body.days = days;
+const films = read('films.json', null); // films by hand: [{ "title", "year", "watchedOn", "rating" }]
+if (films) body.films = films;
+
+console.log(`flights: ${body.flights?.flights.length ?? 0}${body.flights?.current ? ' and one in the air' : ''}; meetings: ${body.meetings ? 'totals ready' : 'none'}`);
+if (!dry && Object.keys(body).length) await attempt('sending', async () => {
+  const token = secret('token');
+  if (!settings.url?.startsWith('https://') || !token) throw new Error('add the url to sync.json and the token to the Keychain first');
+  const r = await fetch(settings.url, {
+    method: 'POST', body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(20000),
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+  });
+  const answer = await r.json().catch(() => ({}));
+  if (r.status !== 200) throw new Error(`the site answered ${r.status} ${JSON.stringify(answer.errors ?? answer.error ?? '')}`);
+  console.log('sent', JSON.stringify(answer.saved));
+});
+for (const p of problems) console.error(p);
+process.exitCode = problems.length ? 1 : 0;

@@ -1,0 +1,15 @@
+{
+  "name": "now-page",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test 'tools/now/test/*.test.mjs'",
+    "now": "node tools/now/dev.mjs"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^11.1.15"
+  }
+}

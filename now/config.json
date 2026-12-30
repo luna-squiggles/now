@@ -3,6 +3,7 @@
   "title": "Robin, now",
   "description": "Where I am, what I'm up to, and how the year is going.",
   "homeUrl": "/",
+  "firstYear": 2026,
   "palette": {
     "ink": "#2f3231",
     "dusk": "#78566f",

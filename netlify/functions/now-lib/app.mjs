@@ -1,0 +1,124 @@
+// Puts the sources together: one handler to take data in, one to give it out.
+//
+// A source is { key, accept?, due?, refresh?, block? }:
+//   accept(payload, state, ctx)  checks what was sent and returns the new state
+//   due(state, ctx), refresh(state, ctx)  fetch from somewhere else, when it's time
+//   block(state, ctx)  the public block, or null when there's nothing honest to show
+// To leave a source out, delete its line here.
+import { allowed } from './auth.mjs';
+import { CONTRACT, pick } from './contract.mjs';
+import { update } from './store.mjs';
+import { Bad, iso, localDate } from './util.mjs';
+import { dayMap, yearsBlock } from './years.mjs';
+import location, { lastSeen } from './sources/location.mjs';
+import days from './sources/days.mjs';
+import steps from './sources/steps.mjs';
+import flights from './sources/flights.mjs';
+import weather from './sources/weather.mjs';
+import music from './sources/music.mjs';
+import films from './sources/films.mjs';
+import meetings from './sources/meetings.mjs';
+import upTo from './sources/up-to.mjs';
+
+export const SOURCES = [location, days, steps, flights, weather, music, films, meetings, upTo];
+const MAX_BYTES = 512 * 1024;
+
+/** The time zone the page counts days in: wherever the phone last was, else the last landing. */
+export function homeZone(states, env) {
+  const seen = lastSeen(states.location);
+  const flight = states.flights?.flights.reduce((a, b) => (a && a.landedAt > b.landedAt ? a : b), null);
+  const last = [seen && { at: seen.at, tz: seen.timezone }, flight && { at: flight.landedAt, tz: flight.toTimezone }]
+    .filter(Boolean).sort((a, b) => b.at - a.at)[0];
+  return last?.tz ?? states.steps?.timezone ?? env.NOW_TIMEZONE ?? 'UTC';
+}
+
+async function readAll(store) {
+  return Object.fromEntries(await Promise.all(SOURCES.map(async s => [s.key, (await store.get(s.key))?.value ?? null])));
+}
+
+const quietly = async (label, f) => { try { return await f(); } catch (e) { console.error(`now: ${label} failed (${e.name})`); return null; } };
+
+/** Builds the whole public document. deps: { store, now, env, fetch, config } */
+export async function build({ store, now, env, fetch, config }) {
+  const states = await readAll(store);
+  const today = localDate(now, homeZone(states, env));
+  const ctx = { now, env, fetch, today };
+  ctx.days = dayMap(states, today);
+  ctx.location = await quietly('location', () => location.block(states.location, ctx));
+
+  await Promise.all(SOURCES.filter(s => s.refresh).map(s => quietly(s.key + ' refresh', async () => {
+    if (!s.due(states[s.key], ctx)) return;
+    // Works from what's stored at that moment, so new data arriving meanwhile isn't lost.
+    await update(store, s.key, async state => (s.due(state, ctx) ? (states[s.key] = await s.refresh(state, ctx)) : undefined));
+  })));
+
+  const out = { updatedAt: iso(now) };
+  for (const s of SOURCES) if (s.block) out[s.key] = s === location ? ctx.location : await quietly(s.key, () => s.block(states[s.key], ctx));
+  out.years = await quietly('years', () => yearsBlock(ctx.days, states.flights, today, config.firstYear ?? +today.slice(0, 4)));
+
+  // A cube left out of config.json is left out of the public data as well.
+  const shows = (...cubes) => !config.cubes || cubes.some(c => config.cubes.includes(c));
+  for (const key of ['location', 'weather', 'upTo', 'steps', 'music', 'films', 'meetings']) if (!shows(key)) out[key] = null;
+  if (!shows('countries', 'days', 'flights')) out.years = null;
+  if (!shows('flight') && out.flights) out.flights.current = null;
+  if (!shows('flight', 'flights')) out.flights = null;
+  return pick(CONTRACT, out);
+}
+
+const reply = (status, body, headers = {}) => new Response(JSON.stringify(body), {
+  status, headers: { 'content-type': 'application/json; charset=utf-8', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store', ...headers },
+});
+
+export async function handleData(request, deps) {
+  if (!['GET', 'HEAD'].includes(request.method)) return reply(405, { error: 'GET only' }, { allow: 'GET, HEAD' });
+  try {
+    const data = await build(deps);
+    // Kept for two minutes, or until the flight in the air is due, whichever is sooner.
+    const flying = data.flights?.current;
+    const left = flying ? Math.floor((Date.parse(flying.arrivesAt) - deps.now) / 1000) : Infinity;
+    const ttl = Math.max(0, Math.min(120, left));
+    return reply(200, data, {
+      'cache-control': `public, max-age=${Math.min(60, ttl)}`,
+      'netlify-cdn-cache-control': `public, durable, max-age=${ttl}${flying ? '' : ', stale-while-revalidate=600'}`,
+    });
+  } catch (e) {
+    console.error(`now: could not build the page data (${e.name})`);
+    return reply(503, { error: 'unavailable' });
+  }
+}
+
+async function readBody(request) {
+  if (Number(request.headers.get('content-length')) > MAX_BYTES) return null;
+  const parts = []; let size = 0;
+  for await (const chunk of request.body ?? []) {
+    if ((size += chunk.length) > MAX_BYTES) return null;
+    parts.push(chunk);
+  }
+  return Buffer.concat(parts).toString('utf8');
+}
+
+/** Takes { "<source>": payload, ... }. Each source is checked and saved on its own. */
+export async function handleIngest(request, { store, now, env }) {
+  if (request.method !== 'POST') return reply(405, { error: 'POST only' }, { allow: 'POST' });
+  if (!allowed(request, env.NOW_INGEST_TOKEN)) return reply(401, { error: 'not allowed' });
+  const raw = await readBody(request);
+  if (raw === null) return reply(413, { error: 'too big' });
+  let body;
+  try { body = JSON.parse(raw); } catch { return reply(400, { error: 'not JSON' }); }
+  if (!body || typeof body !== 'object' || Array.isArray(body) || !Object.keys(body).length) return reply(400, { error: 'expected an object' });
+
+  const today = localDate(now, homeZone(await readAll(store), env));
+  const saved = {}, errors = {};
+  for (const [key, payload] of Object.entries(body)) {
+    const source = SOURCES.find(s => s.key === key && s.accept);
+    try {
+      if (!source) throw new Bad('unknown source');
+      saved[key] = await update(store, key, state => source.accept(payload, state, { now, env, today })) ? 'saved' : 'unchanged';
+    } catch (e) {
+      if (!(e instanceof Bad)) console.error(`now: saving ${source?.key} failed (${e.name})`);
+      errors[key.slice(0, 40)] = e instanceof Bad ? e.message : 'could not save';
+    }
+  }
+  const failed = Object.keys(errors).length;
+  return reply(!failed ? 200 : Object.keys(saved).length ? 207 : 400, { saved, ...(failed && { errors }) });
+}

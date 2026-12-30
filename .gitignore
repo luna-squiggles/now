@@ -7,3 +7,7 @@ node_modules/
 *.sqlite*
 *.db
 private/
+tools/now/phone/*.xcodeproj/
+tools/now/phone/Local.xcconfig
+tools/now/mac/build/
+tools/now/phone/build/
