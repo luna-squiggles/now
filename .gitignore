@@ -11,3 +11,7 @@ tools/now/phone/*.xcodeproj/
 tools/now/phone/Local.xcconfig
 tools/now/mac/build/
 tools/now/phone/build/
+
+# Sentient: free to use on a site, but its licence does not allow sharing the file in a repo.
+# Download it from https://www.fontshare.com/fonts/sentient
+now/assets/Sentient-*.woff2

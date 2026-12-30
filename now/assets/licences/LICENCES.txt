@@ -1,2 +1,7 @@
 Familjen Grotesk (FamiljenGrotesk.woff2, FamiljenGrotesk-accents.woff2): SIL Open Font License, see familjengrotesk-OFL.txt
-City landmark icons (landmarks.json): MIT, see city-landmark-icons-MIT.txt
+
+Sentient (Sentient-Medium.woff2): Indian Type Foundry, from fontshare.com, under the ITF Free Font License 2.0, see sentient-FFL.txt
+You can host it on your own website for free, but you can't pass the file on, change it, subset it or convert it.
+So it doesn't belong in a copy of this page that you give to other people. Anyone making their own should download
+Sentient from https://www.fontshare.com/fonts/sentient and put Sentient-Medium.woff2 in this folder.
+Without it the page still works, with its headings in Georgia.

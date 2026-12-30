@@ -1,24 +1,25 @@
 /* The Now page.
-   One sheet of paper on a grid where a single square is a day. The big cubes sit on that grid and the year runs
-   round them, left to right and top to bottom, like text round a picture.
-   Four ink plates are drawn flat, then one shader prints them on paper: once on load, and once more when you change something.
-   Name, colours, units and which cubes to show all come from config.json. */
+   A riso print with thick glass lying on it. The browser lays out real text; a WebGL press then prints the paper and its
+   inks once, bends that print through each block of glass, and inks every word on top. It draws again only when something
+   changes: the light moves, you pick a day, or new data arrives.
+   Name, colours, units and what to show all come from config.json. */
 (() => {
 'use strict';
 const HOME = new URL('.', document.currentScript.src).href;
 const $ = s => document.querySelector(s);
-const sheet = $('#sheet'), canvas = $('#print'), daysEl = $('#days'), blocksEl = $('#blocks'), label = $('#label');
-const root = document.documentElement;
+const sheet = $('#sheet'), canvas = $('#print'), page = $('#page'), root = document.documentElement;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const sample = new URLSearchParams(location.search).get('sample'); // ?sample, or ?sample=flying
+const ask = new URLSearchParams(location.search), sample = ask.get('sample'); // ?sample, or ?sample=flying
 const SOURCE = HOME + (sample === null ? 'data.json' : sample === 'flying' ? 'data/sample-flying.json' : 'data/sample.json');
 
 const config = {
-  name: '', title: '', description: '', homeUrl: '/',
-  palette: { ink: '#2f3231', dusk: '#78566f', clay: '#bb796a', duckEgg: '#9fb8b6', paper: '#e8e1e7' },
+  name: '', title: '', description: '', homeUrl: '/', palette: 1,
+  palettes: [{ ink: '#1c1857', sky: '#ff48b0', sun: '#ffc21a', land: '#4cc3ee', glass: '#ff8fd0', paper: '#f8f2ea' }],
   units: { distance: 'km', temperature: 'C' },
   cubes: ['flight', 'location', 'weather', 'upTo', 'steps', 'countries', 'days', 'flights', 'music', 'films', 'meetings'],
 };
+let inkset = config.palettes[0];
+const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
 
 /* ---------- Words and numbers. Everything in the data is untrusted: it only ever becomes text ---------- */
 const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; for (const k of kids) if (k != null && k !== '') e.append(k); return e; };
@@ -56,151 +57,116 @@ const HOSTS = {
 };
 const safe = (u, kind) => { try { const x = new URL(u); return x.protocol === 'https:' && !x.username && !x.port && HOSTS[kind].test(x.hostname) ? x.href : null; } catch { return null; } };
 const linked = (text, href) => { if (!href) return text; const a = el('a', '', text); a.href = href; a.rel = 'noopener noreferrer'; return a; };
-const picture = src => { // printed as a halftone, ink on clay: see .photo in now.css
-  const wrap = el('div', 'photo'); const im = el('img'); im.alt = ''; im.referrerPolicy = 'no-referrer'; im.decoding = 'async'; im.onerror = () => { wrap.remove(); print(); }; im.src = src; wrap.append(el('div', 'screen', im)); return wrap; };
 const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/[øØ]/g, 'o').replace(/[łŁ]/g, 'l').replace(/[æÆ]/g, 'ae').replace(/[đĐð]/g, 'd').replace(/ı/g, 'i');
 
 /* The month and the year to date, or only the month while the two are the same: all of January, and any year that's just begun */
 const toDate = (ref, month, year, get) => [[`in ${inUTC(ref, { month: 'long' })}`, month], [`in ${ref.slice(0, 4)}`, year]].filter(([, v]) => get(v) !== null).filter(([, v], i, a) => !i || (ref.slice(5, 7) !== '01' && a.some(([, m]) => m !== v && get(m) !== get(v))));
 
-/* ---------- Colour ---------- */
-const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
-const light = h => rgb(h).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((a, v, i) => a + v * [.2126, .7152, .0722][i], 0);
-const contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + .05) / (y + .05); };
-let paperOnDusk = true;
-function colours() {
-  const c = config.palette, on = bg => contrast(c.ink, bg) > contrast(c.paper, bg) ? c.ink : c.paper; paperOnDusk = on(c.dusk) === c.paper;
-  for (const [k, v] of [['ink', c.ink], ['dusk', c.dusk], ['clay', c.clay], ['egg', c.duckEgg], ['paper', c.paper], ['on-dusk', on(c.dusk)], ['on-egg', on(c.duckEgg)]]) root.style.setProperty('--' + k, v);
-  $('meta[name=theme-color]').content = c.paper;
-}
-
-/* ---------- Ink ---------- */
-const INK = 0, DUSK = 1, CLAY = 2, EGG = 3;
-const DOT = 0, GRAIN = 128, LINE = 255; // how a tint is screened
-const FRAG = `precision highp float;
-uniform vec2 size; uniform float dpr, front; uniform vec3 paper, i0, i1, i2, i3; uniform sampler2D P0, P1, P2, P3, Q0, Q1, Q2, Q3;
+/* ---------- The press: paints the print once, then lays glass and words over it ---------- */
+const NOISE = `precision highp float;
 float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
   return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
+uniform vec2 size; varying vec2 p;
+`;
+const VERT = `attribute vec2 v; uniform vec4 rect; uniform vec2 size; uniform float up; varying vec2 p;
+void main(){ p = rect.xy + v * rect.zw; vec2 c = p / size * 2. - 1.; gl_Position = vec4(c.x, up * c.y, 0., 1.); }`;
+/* Pass one. Three see-through inks and the dark one, each on its own plate, each a hair out of line */
+const PRINT = NOISE + `uniform vec3 paper, k, a, b, c; uniform sampler2D inks, words; uniform float front;
 vec2 turn(vec2 p, float a){ return vec2(p.x*cos(a) - p.y*sin(a), p.x*sin(a) + p.y*cos(a)); }
-vec2 onPlate(vec2 p, vec2 off, float seed){ return (p + off + (vec2(noise(p*.35 + seed), noise(p*.35 + seed + 40.)) - .5) * .9) / size; }
-float ink(vec4 s, vec2 p, float ang, float seed){
-  float t = s.a; if (t < .01) return 0.;
-  float g = noise(p*.95 + seed*3.);
-  vec2 h = turn(p, ang) * (6.2832 / 5.2);
-  float dots = 1. - (.5 + .25*(cos(h.x) + cos(h.y)) + (g-.5)*.16);
-  float grain = clamp((g-.5)*1.25 + .5, 0., 1.)*.75 + noise(p*.42 + seed)*.25;
-  float line = .5 + .46*cos(turn(p, ang).y * 6.2832 / 7.) + (g-.5)*.2;
-  float edge = clamp(s.r < .25 ? dots : s.r < .75 ? grain : line, .04, .96);
-  float firm = smoothstep(.0, .5, s.g - noise(p*.09 + seed)*.34); // ragged, so the edge of it never shows
-  float c = t > .975 ? 1. : smoothstep(edge - .09, edge + .09, t);
-  float uneven = noise(p*.012 + seed*2.)*.6 + noise(p*.05 + seed)*.4;
-  float tooth = noise(p*.62 + seed*7. + 100.)*.75 + noise(p*1.5 + seed)*.25;
-  c *= 1. - smoothstep(.80 - .07*uneven, .88 - .05*uneven, tooth) * (1. - firm*.9);   // where the paper didn't take the ink; under words it nearly always does
-  return c * mix(.88 + .2*uneven + .2*(g-.5), .99 + .06*uneven + .14*(g-.5), firm);
+vec2 at(vec2 off, float s){ return (p + off + (vec2(noise(p*.35 + s), noise(p*.35 + s + 40.)) - .5) * 1.1) / size; }
+float ink(float t, float ang, float pitch, float s){
+  if (t < .012) return 0.;
+  float g = noise(p*.95 + s*3.); vec2 h = turn(p, ang) * (6.2832 / pitch);
+  float dots = 1. - (.5 + .25*(cos(h.x) + cos(h.y)) + (g-.5)*.18);
+  float x = t > .975 ? 1. : smoothstep(clamp(dots, .04, .96) - .1, clamp(dots, .04, .96) + .1, t);
+  float uneven = noise(p*.012 + s*2.)*.6 + noise(p*.05 + s)*.4, tooth = noise(p*.62 + s*7. + 100.)*.7 + noise(p*1.5 + s)*.3;
+  x *= 1. - smoothstep(.77 - .08*uneven, .86 - .06*uneven, tooth);
+  return x * (.86 + .2*uneven + .22*(g-.5));
 }
-vec3 over(vec3 c, vec3 k, float d){ return min(c * pow(max(k, .004) / max(paper, .004), vec3(d)), 1.); } // inks are see-through, so two make a third
+vec3 over(vec3 x, vec3 i, float d){ return min(x * pow(max(i, .012) / max(paper, .012), vec3(d)), 1.); }
 void main(){
-  vec2 p = vec2(gl_FragCoord.x, size.y*dpr - gl_FragCoord.y) / dpr;
   float fibre = noise(vec2(p.x*.09, p.y*.9))*.5 + noise(vec2(p.x*.8, p.y*.13) + 50.)*.5;
-  vec3 c = paper * (1. + (noise(p*1.1)-.5)*.055 + (fibre-.5)*.05);
-  c *= 1. - smoothstep(.93, .97, noise(p*vec2(.5,.33) + 300.)) * step(.6, noise(p*.05 + 9.)) * .16;
-  // a new print climbs up the sheet as stipple
-  float speck = noise(p*.9)*.8 + noise(p*.3 + 5.)*.2;
-  bool next = front >= 1. || clamp(.5 + (p.y/size.y - mix(1.3, -.3, front)) / .5, 0., 1.) * .98 + .01 > speck;
-  vec2 a = onPlate(p, vec2(1.3, -.9), 11.), b = onPlate(p, vec2(-1.2, 1.1), 23.), d = onPlate(p, vec2(.9, 1.4), 37.), e = onPlate(p, vec2(0.), 51.);
-  vec4 s3 = next ? texture2D(Q3, a) : texture2D(P3, a), s2 = next ? texture2D(Q2, b) : texture2D(P2, b), s1 = next ? texture2D(Q1, d) : texture2D(P1, d), s0 = next ? texture2D(Q0, e) : texture2D(P0, e);
-  c = over(c, i3, ink(s3, p, .262, 11.)); c = over(c, i2, ink(s2, p, 1.309, 23.)); c = over(c, i1, ink(s1, p, .785, 37.)); c = over(c, i0, ink(s0, p, 0., 51.));
-  gl_FragColor = vec4(c, 1.);
+  vec3 x = paper * (1. + (noise(p*1.1)-.5)*.06 + (fibre-.5)*.055);
+  x *= 1. - smoothstep(.93, .97, noise(p*vec2(.5,.33) + 300.)) * step(.6, noise(p*.05 + 9.)) * .14;
+  float speck = noise(p*.9)*.8 + noise(p*.3 + 5.)*.2, wet = front >= 1. ? 1. : step(speck, clamp((front), 0., 1.));
+  float A = texture2D(inks, at(vec2(1.4, -.9), 11.)).r, B = texture2D(inks, at(vec2(-1.3, 1.2), 23.)).g, C = texture2D(inks, at(vec2(.9, 1.6), 37.)).b, K = texture2D(words, at(vec2(0.), 51.)).r;
+  x = over(x, b, ink(B, 1.309, 6.4, 23.)*wet); x = over(x, a, ink(A, .262, 6.4, 11.)*wet); x = over(x, c, ink(C, .785, 6.4, 37.)*wet);
+  x = mix(x, k * (.92 + .16*noise(p*.9)), clamp(ink(K, 0., 6.4, 51.)*wet, 0., 1.));
+  gl_FragColor = vec4(x, 1.);
 }`;
-
-const bigType = size => `700 ${size}px Cube, "Cube stand-in", monospace`;
-class Plates {
-  constructor(w, h, k) { this.x = [0, 1, 2, 3].map(() => { const c = document.createElement('canvas'); c.width = Math.ceil(w * k); c.height = Math.ceil(h * k); const x = c.getContext('2d'); x.scale(c.width / w, c.height / h); return x; }); }
-  pen(ink, tint, screen = DOT) { const x = this.x[ink]; x.globalCompositeOperation = tint ? 'source-over' : 'destination-out'; x.fillStyle = x.strokeStyle = tint ? `rgba(${screen},0,0,${tint})` : '#000'; return x; }
-  box(ink, x, y, w, h, r, tint = 1, screen) { const c = this.pen(ink, tint, screen); c.beginPath(); c.roundRect(x, y, w, h, Math.max(0, Math.min(r, w / 2, h / 2))); c.fill(); }
-  cut(ink, x, y, w, h, r) { this.box(ink, x, y, w, h, r, 0); }
-  bare(x, y, w, h, r) { for (const i of [INK, DUSK, CLAY, EGG]) this.cut(i, x, y, w, h, r); }
-  type(ink, s, x, y, size, tint = 1, align = 'left') { const c = this.pen(ink, tint); c.font = bigType(size); c.textAlign = align; c.fillText(s, x, y); }
-  /* Firmer pressure behind words, fading out round the edge: only the green channel changes, and the shader reads it */
-  smooth(ink, x, y, w, h) { const c = this.x[ink]; c.globalCompositeOperation = 'source-atop'; c.fillStyle = 'rgba(0,255,0,.24)'; for (let i = 0; i < 9; i++) { const o = i * 3.4 - 3; c.beginPath(); c.roundRect(x - o, y - o, w + 2 * o, h + 2 * o, 14 + o); c.fill(); } }
-  line(ink, d, x, y, s, w, tint = 1) { const c = this.pen(ink, tint); c.save(); c.translate(x, y); c.scale(s, s); c.lineWidth = w; c.lineCap = c.lineJoin = 'round'; c.stroke(new Path2D(d)); c.restore(); }
-}
-
+const COPY = NOISE + `uniform sampler2D print; void main(){ gl_FragColor = vec4(texture2D(print, p / size).rgb, 1.); }`;
+/* Pass two. A thick block of clear glass: light bends through its rounded edge, a little more for blue than for red */
+const GLASS = NOISE + `uniform sampler2D print; uniform vec4 box; uniform vec3 tint, paper; uniform float radius, bevel, dpr, body, zoom; uniform vec2 light;
+float sd(vec2 q){ vec2 h = abs(q) - box.zw + radius; vec2 m = max(h, 0.); return pow(pow(m.x, 2.5) + pow(m.y, 2.5), .4) + min(max(h.x, h.y), 0.) - radius; }
+vec3 see(vec2 s){ return texture2D(print, clamp(s, vec2(0.), size) / size).rgb; }
+void main(){
+  vec2 q = p - box.xy; float d = sd(q);
+  if (d > 1.) discard;
+  vec2 g = vec2(sd(q + vec2(.6, 0.)) - sd(q - vec2(.6, 0.)), sd(q + vec2(0., .6)) - sd(q - vec2(0., .6))); vec2 out2 = g / max(length(g), .001);
+  float t = clamp(-d / bevel, 0., 1.), e = 1. - t, s = min(pow(e, 1.6) * pow(max(1. - pow(e, 2.6), .0006), 1./2.6 - 1.), 14.), rise = pow(max(1. - pow(e, 2.6), 0.), 1./2.6);
+  float ti = atan(s), thick = bevel * (.55 + rise);
+  vec2 mid = box.xy + q * zoom; vec3 x;
+  float r1 = thick * tan(ti - asin(sin(ti)/1.42)), r2 = thick * tan(ti - asin(sin(ti)/1.52)), r3 = thick * tan(ti - asin(sin(ti)/1.64));
+  x.r = see(mid - out2*r1).r; x.g = see(mid - out2*r2).g; x.b = see(mid - out2*r3).b;
+  x *= pow(tint, vec3(.16 + 1.15*pow(e, 2.2)));                                   // more glass to get through at the edge, so more colour
+  float low = smoothstep(-box.w*.35, box.w*.75, q.y); x = mix(x, min(paper*1.03, 1.), body * (.35 + .65*low) * t); // light pools towards the bottom
+  vec2 l = normalize(light - box.xy + .01); vec3 n = normalize(vec3(out2 * s, 1.)), L = normalize(vec3(l * 1.1, .8)), L2 = normalize(vec3(-l * 1.1, .55));
+  float grain = noise(p*1.35), shine = pow(max(dot(n, normalize(L + vec3(0,0,1))), 0.), 34.) * step(.001, e), back = pow(max(dot(n, normalize(L2 + vec3(0,0,1))), 0.), 46.);
+  shine *= smoothstep(.0, .12, e); back *= smoothstep(.0, .12, e);
+  float along = dot(out2, l), rim = smoothstep(2.6, .4, abs(d + 1.5));
+  x += (shine*.62 + back*.3) * (.72 + .56*grain);                                  // the shine is grainy too
+  x = mix(x, vec3(1.), rim * (.22 + .78*pow(abs(along), 1.6)) * (.75 + .4*grain));
+  x *= 1. + (grain - .5)*.07; x = mix(x, vec3(1.), step(.985, noise(p*.55 + 70.)) * .4 * t);  // and there are a few bubbles
+  gl_FragColor = vec4(x, clamp(.5 - d*dpr, 0., 1.));
+}`;
+/* Pass three. Every word on the page, inked: worn at the edges, with gaps where the paper shows */
+const WORDS = NOISE + `uniform sampler2D words; uniform vec3 k;
+void main(){
+  vec2 w = vec2(noise(p*.55 + 3.), noise(p*.55 + 43.)) - .5;
+  vec4 s = texture2D(words, (p + w*.55) / size), v = texture2D(words, (p + w*.95) / size); float g = noise(p*1.25 + 9.), f = noise(p*2.6 + 31.);
+  float small = smoothstep(.3, .66, s.g + (g*.6 + f*.4 - .5) * 1.5 * s.g * (1. - s.g) * 2.), tooth = g*.6 + noise(p*.5 + 80.)*.4;
+  small *= 1. - .62*smoothstep(.68, .8, tooth) - .16*f;
+  float large = smoothstep(.36, .64, v.b + (g - .5) * 1.1 * v.b * (1. - v.b) * 2.); large *= (1. - .92*smoothstep(.73, .81, noise(p*.62 + 100.)*.7 + noise(p*1.5)*.3)) * (.9 + .1*f);
+  gl_FragColor = vec4(k, max(small, large));
+}`;
 const press = {
-  gl: null, run: 0, k: 2,
+  gl: null, light: [0, 0],
   start() {
     if (this.gl) return true;
-    const gl = this.gl = canvas.getContext('webgl', { antialias: false, alpha: false });
-    if (!gl) return false;
-    const pr = gl.createProgram(), mk = (t, src) => { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(pr, s); };
-    mk(gl.VERTEX_SHADER, 'attribute vec2 v; void main(){ gl_Position = vec4(v, 0., 1.); }'); mk(gl.FRAGMENT_SHADER, FRAG);
-    gl.linkProgram(pr);
-    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) { if (!gl.isContextLost()) console.error(gl.getProgramInfoLog(pr)); this.gl = null; return false; }
-    gl.useProgram(pr);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    const v = gl.getAttribLocation(pr, 'v'); gl.enableVertexAttribArray(v); gl.vertexAttribPointer(v, 2, gl.FLOAT, false, 0, 0);
-    this.u = n => gl.getUniformLocation(pr, n);
-    'P0 P1 P2 P3 Q0 Q1 Q2 Q3'.split(' ').forEach((n, i) => gl.uniform1i(this.u(n), i));
-    const c = config.palette; [['paper', c.paper], ['i0', c.ink], ['i1', c.dusk], ['i2', c.clay], ['i3', c.duckEgg]].forEach(([n, h]) => gl.uniform3fv(this.u(n), rgb(h)));
-    return true;
+    const gl = canvas.getContext('webgl', { antialias: false, alpha: false, preserveDrawingBuffer: true }); if (!gl) return false;
+    const vs = gl.createShader(gl.VERTEX_SHADER); gl.shaderSource(vs, VERT); gl.compileShader(vs);
+    this.P = {}; for (const [n, src] of Object.entries({ print: PRINT, copy: COPY, glass: GLASS, words: WORDS })) {
+      const pr = gl.createProgram(), fs = gl.createShader(gl.FRAGMENT_SHADER); gl.shaderSource(fs, src); gl.compileShader(fs); gl.attachShader(pr, vs); gl.attachShader(pr, fs); gl.bindAttribLocation(pr, 0, 'v'); gl.linkProgram(pr);
+      if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) { if (!gl.isContextLost()) console.error(n, gl.getShaderInfoLog(fs)); return false; }
+      const u = {}; for (let i = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS); i--;) { const q = gl.getActiveUniform(pr, i).name; u[q] = gl.getUniformLocation(pr, q); } this.P[n] = { pr, u };
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.enable(gl.SCISSOR_TEST); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    this.T = [0, 1, 2].map(i => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b); return t; });
+    this.F = gl.createFramebuffer(); this.gl = gl; return true;
   },
-  load(plates, unit) { const gl = this.gl;
-    return plates.x.map((x, i) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit + i); gl.bindTexture(gl.TEXTURE_2D, t);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, x.canvas); x.canvas.width = 0;
-      for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b);
-      return t; }); },
-  /* from: draws what's on the paper now, for a print that climbs over it. Leave it out for a straight print. */
-  print(W, H, draw, from) {
-    const run = ++this.run; cancelAnimationFrame(this.raf); this.drop?.();
-    const make = f => { const p = new Plates(W, H, this.k); f(p); return p; };
-    if (!this.start()) return this.flat(W, H, draw, make);
+  use(n, set = {}) { const { gl } = this, { pr, u } = this.P[n]; gl.useProgram(pr);
+    for (const [k, v] of Object.entries({ size: [this.W, this.H], print: 2, inks: 0, words: 1, ...set })) if (u[k]) { if (k === 'print' || k === 'inks' || k === 'words') gl.uniform1i(u[k], v); else Array.isArray(v) ? gl[`uniform${v.length}fv`](u[k], v) : gl.uniform1f(u[k], v); }
+    return u; },
+  quad(u, x, y, w, h) { this.gl.uniform4f(u.rect, x, y, w, h); this.gl.drawArrays(this.gl.TRIANGLE_STRIP, 0, 4); },
+  clip(r, flip) { const k = this.k, x = Math.max(0, Math.floor(r.x * k)), y = Math.max(0, Math.floor(r.y * k)), x2 = Math.min(this.w, Math.ceil((r.x + r.w) * k)), y2 = Math.min(this.h, Math.ceil((r.y + r.h) * k)); if (x2 <= x || y2 <= y) return false; this.gl.scissor(x, flip ? this.h - y2 : y, x2 - x, y2 - y); return true; },
+  size(W, H) {
     const gl = this.gl, max = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), 8192);
-    const dpr = Math.min(devicePixelRatio || 1, 2, max / H, max / W, Math.sqrt(14e6 / (W * H)));
-    this.k = Math.min(Math.max(dpr, 1.5), max / H, max / W);
-    const w = Math.round(W * dpr), h = Math.round(H * dpr);
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-    canvas.style.cssText = `width:${W}px;height:${H}px`;
-    gl.viewport(0, 0, w, h); gl.uniform2f(this.u('size'), W, H); gl.uniform1f(this.u('dpr'), dpr);
-    const go = from && !calm.matches;
-    const tex = [...this.load(make(draw), 4), ...(go ? this.load(make(from), 0) : [])];
-    this.drop = () => { tex.forEach(t => gl.deleteTexture(t)); this.drop = null; };
-    const frame = f => { gl.uniform1f(this.u('front'), f); gl.drawArrays(gl.TRIANGLES, 0, 3); };
-    if (!go) { frame(1); this.drop(); return; }
-    let t0 = 0; frame(0);
-    const step = t => { if (run !== this.run || !this.drop) return; t0 ||= t; const f = Math.min(1, (t - t0) / 900); frame(f * f * (3 - 2 * f)); if (f < 1) this.raf = requestAnimationFrame(step); else this.drop(); };
-    this.raf = requestAnimationFrame(step);
-    // a tab in the background gets no frames, so finish the print anyway
-    setTimeout(() => { if (run === this.run && this.drop) { cancelAnimationFrame(this.raf); frame(1); this.drop(); } }, 1600);
+    this.k = Math.min(devicePixelRatio || 1, 2, max / H, max / W, Math.sqrt(16.5e6 / (W * H))); this.W = W; this.H = H; const w = Math.round(W * this.k), h = Math.round(H * this.k);
+    if (this.w !== w || this.h !== h || canvas.width !== w) { this.w = canvas.width = w; this.h = canvas.height = h; gl.activeTexture(gl.TEXTURE2); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); gl.bindFramebuffer(gl.FRAMEBUFFER, this.F); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.T[2], 0); }
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px'; gl.viewport(0, 0, w, h);
   },
-  /* No WebGL: the same plates, laid on flat */
-  flat(W, H, draw, make) {
-    const x = canvas.getContext('2d'); if (!x) { root.classList.add('flat'); return; }
-    const k = this.k = Math.min(2, 8192 / H), p = make(draw), c = config.palette, base = rgb(c.paper); canvas.width = W * k; canvas.height = H * k; canvas.style.cssText = `width:${W}px;height:${H}px`;
-    x.fillStyle = c.paper; x.fillRect(0, 0, canvas.width, canvas.height); x.globalCompositeOperation = 'multiply';
-    [c.ink, c.dusk, c.clay, c.duckEgg].forEach((h, i) => { const q = p.x[i], t = rgb(h).map((v, j) => Math.round(Math.min(1, v / Math.max(base[j], .004)) * 255)); q.setTransform(1, 0, 0, 1, 0, 0); q.globalCompositeOperation = 'source-in'; q.fillStyle = `rgb(${t})`; q.fillRect(0, 0, canvas.width, canvas.height); x.drawImage(q.canvas, 0, 0, canvas.width, canvas.height); });
-    x.globalCompositeOperation = 'source-over';
+  plate(i, c) { const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + i); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, c); },
+  patch(i, c, r) { const gl = this.gl; gl.activeTexture(gl.TEXTURE0 + i); gl.texSubImage2D(gl.TEXTURE_2D, 0, Math.round(r.x * this.k), Math.round(r.y * this.k), gl.RGB, gl.UNSIGNED_BYTE, c); },
+  print(r, front = 1) { const gl = this.gl, c = inkset; gl.bindFramebuffer(gl.FRAMEBUFFER, this.F); gl.disable(gl.BLEND); if (!this.clip(r)) return; this.quad(this.use('print', { up: 1, front, paper: rgb(c.paper), k: rgb(c.ink), a: rgb(c.sky), b: rgb(c.sun), c: rgb(c.land) }), 0, 0, this.W, this.H); },
+  /* Everything inside r again: print, then any glass that touches it, then words */
+  show(r, glass) { const gl = this.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, null); if (!this.clip(r, true)) return; gl.disable(gl.BLEND); this.quad(this.use('copy', { up: -1 }), 0, 0, this.W, this.H); gl.enable(gl.BLEND);
+    const u = this.use('glass', { up: -1, dpr: this.k, tint: rgb(inkset.glass), paper: rgb(inkset.paper), light: this.light });
+    for (const top of [false, true]) { if (top) { this.quad(this.use('words', { up: -1, k: rgb(inkset.ink) }), 0, 0, this.W, this.H); if (!glass.some(g => g.lens)) break; this.use('glass'); }
+      for (const g of glass) if (!!g.lens === top && g.w && g.x < r.x + r.w && g.x + g.w > r.x && g.y < r.y + r.h && g.y + g.h > r.y) { gl.uniform4f(u.box, g.x + g.w / 2, g.y + g.h / 2, g.w / 2, g.h / 2); gl.uniform1f(u.radius, g.r); gl.uniform1f(u.bevel, g.bevel); gl.uniform1f(u.body, g.body); gl.uniform1f(u.zoom, g.zoom); this.quad(u, g.x - 2, g.y - 2, g.w + 4, g.h + 4); } }
   },
 };
-canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); cancelAnimationFrame(press.raf); press.gl = null; press.drop = null; });
-canvas.addEventListener('webglcontextrestored', () => print());
-
-/* Every country gets its own print: inks alone, inks over each other, and tints. After ten they start again with a hole in the middle. */
-const FACES = [[[EGG, 1]], [[DUSK, 1]], [[CLAY, 1]], [[EGG, 1], [CLAY, 1]], [[DUSK, .45, DOT]], [[CLAY, .5, LINE]], [[EGG, 1], [DUSK, 1]], [[INK, .42, GRAIN]], [[CLAY, .5, DOT], [EGG, 1]], [[INK, .5, LINE]]];
-let faceOf = new Map();
-function face(p, code, x, y, s) {
-  const i = faceOf.get(code) ?? 0, r = s * .27;
-  for (const [ink, t, scr] of FACES[i % 10]) p.box(ink, x, y, s, s, r, t, scr);
-  if (i % 20 > 9) p.bare(x + s * .3, y + s * .3, s * .4, s * .4, s * .12);
-}
-
-/* ---------- Blocks: each returns { id, el, w: cells wide [wide, middle, phone], paint } or null ---------- */
-let landmarks = null, year = null, only = null;
-const box = e => { const a = e.getBoundingClientRect(), b = sheet.getBoundingClientRect(); return { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height }; };
-const textBox = t => { const r = document.createRange(); r.selectNodeContents(t); const a = r.getBoundingClientRect(), b = sheet.getBoundingClientRect(); return { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height, mid: a.top - b.top + a.height / 2 }; };
-/* Prints an element's big type exactly where the browser laid it out */
-function setInk(p, ink, e, tint = 1) { const size = parseFloat(getComputedStyle(e).fontSize), t = e.firstChild, a = textBox(t); p.type(ink, t.textContent, a.x, a.mid + size * .25, size, tint); return { ...a, size }; }
-
 /* The flight that's in the air right now, or null once it has landed */
 function flying() {
   const F = data.flights?.current; if (!F || !config.cubes.includes('flight') || !isTime(F.departedAt) || !isTime(F.arrivesAt)) return null;
@@ -208,221 +174,6 @@ function flying() {
   return { F, done: (t - a) / (b - a), gone: (t - a) / 6e4, left: (b - t) / 6e4 };
 }
 const code = v => /^[A-Z]{3}$/.test(v) ? v : null;
-const hiya = rest => config.name ? `Hiya, I'm ${config.name}${rest ? ', and ' + rest : ''}.` : rest ? rest[0].toUpperCase() + rest.slice(1) + '.' : 'Hiya.';
-
-const MAKE = {
-  /* The name of the place, a cube to a letter */
-  tiles(d) {
-    const up = flying(), A = up && code(up.F.from), B = up && code(up.F.to), route = A && B;
-    const city = !up && config.cubes.includes('location') && str(d.location?.city, 60);
-    const word = route ? `${A} ${B}` : plain(city || (up ? 'Flying' : 'Now')).toUpperCase().replace(/[^A-Z0-9 '-]/g, '').trim() || 'NOW';
-    const e = el('div', 'block tiles'); e.setAttribute('aria-hidden', 'true');
-    return { id: 'tiles', el: e, bare: true,
-      /* The biggest cubes that fit the width without breaking a word, unless one is just too long */
-      fit(w, tall, most) {
-        const words = word.split(/ +/), longest = Math.max(...words.map(t => t.length)); let best = null;
-        for (let n = 2; n <= 24; n++) {
-          const rows = []; for (const t of words) { if (rows.length && rows.at(-1).length + 1 + t.length <= n) rows.push(rows.pop() + ' ' + t); else rows.push(t); }
-          const cut = rows.flatMap(r => { if (r.length <= n) return [r]; const k = Math.ceil(r.length / n), z = Math.ceil(r.length / k); return Array.from({ length: k }, (_, i) => r.slice(i * z, i * z + z)); }).filter(Boolean);
-          const long = Math.max(...cut.map(r => r.length)), s = Math.min(most, w / long, tall / cut.length), score = s * (longest > n ? .42 : 1) * (1 - .04 * cut.length);
-          if (!best || score > best.score + .001) best = { score, s, rows: cut, long };
-        }
-        this.s = best.s; this.rows = best.rows; this.w = Math.ceil(best.long * best.s - .01); this.h = Math.ceil(best.rows.length * best.s - .01);
-      },
-      paint(p, u, b) {
-        const s = this.s * u, lap = s * .085, g = u * .055, x0 = b.x - g, y0 = b.y - g;
-        this.rows.forEach((row, r) => [...row].forEach((ch, i) => {
-          const x = x0 + i * s, y = y0 + r * s;
-          if (ch === ' ') { if (route) { p.box(DUSK, x - lap, y + g, s + 2 * lap, s - 2 * g, s * .23); p.line(paperOnDusk ? DUSK : INK, 'M-9 -13L6 0L-9 13', x + s / 2, y + s / 2, s / 62, 8.6, paperOnDusk ? 0 : 1); } return; }
-          const joined = j => row[j] && (route || row[j] !== ' '), l = joined(i - 1) ? -lap : g, q = joined(i + 1) ? -lap : g, size = s * 1.02;
-          p.box((i + r) % 2 ? EGG : CLAY, x + l, y + g, s - l - q, s - 2 * g, s * .23);
-          p.type(INK, ch, x + s / 2, y + s / 2 + size * .25, size, 1, 'center');
-        }));
-      } };
-  },
-  here(d) {
-    const e = el('section', 'block here on-ink'), h = el('h1'), up = flying(); e.append(h); let tick = null, mark = null, far = null, art = null;
-    if (up) {
-      const F = up.F, a = str(F.fromCity, 50) || str(F.from, 4), b = str(F.toCity, 50) || str(F.to, 4), t = el('p');
-      h.textContent = hiya(a && b ? `I'm in the air between ${a} and ${b}` : "I'm in the air");
-      far = el('div', 'far'); far.setAttribute('role', 'progressbar'); far.setAttribute('aria-label', 'How far along the flight is');
-      e.append(far, t);
-      tick = () => { const f = flying(); if (!f) return; t.textContent = `${span(f.gone)} in, ${span(f.left)} to go.`; far.setAttribute('aria-valuenow', Math.round(f.done * 100)); const n = Math.floor(f.done * 60), moved = tick.n !== undefined && tick.n !== n; tick.n = n; return moved; }; tick();
-      const who = [str(F.airline, 60), str(F.number, 12)].filter(Boolean).join(' '), what = [num(F.distanceKm) ? dist(F.distanceKm) : '', str(F.aircraft, 60)].filter(Boolean).join(', ');
-      for (const s of [who, what]) if (s) e.append(el('p', '', s + '.'));
-    } else {
-      const L = config.cubes.includes('location') ? d.location : null, city = str(L?.city, 60), country = str(L?.country, 60), place = [city, country].filter((v, i, a) => v && a.indexOf(v) === i).join(', ');
-      if (!place) h.textContent = hiya();
-      else if (isDay(L.updatedAt) && old(L.updatedAt)) h.textContent = `${hiya()} On ${niceDay(L.updatedAt)} I was in ${place}.`;
-      else {
-        h.textContent = hiya(`I'm in ${place}`);
-        if (zoneOK(L.timezone)) { const t = el('p'); tick = () => { t.textContent = `It's ${clock()} here.`; }; tick(); e.append(t); }
-        if (isDay(L.since) && L.since.slice(0, 10) <= today()) e.append(el('p', '', at(today()) === at(L.since) ? 'I got here today.' : `I've been here since ${niceDay(L.since)}.`));
-      }
-      const slug = plain(city).toLowerCase().replace(/ city$/, '').replace(/[^a-z]+/g, '-'); art = landmarks?.[slug] || landmarks?.[slug + '-city'];
-      if (art) { mark = el('div', 'mark'); mark.setAttribute('role', 'img'); mark.setAttribute('aria-label', String(art[0])); e.append(mark); }
-    }
-    if (d.failed) e.append(el('p', '', "The latest isn't loading. Try again in a bit."));
-    return { id: 'here', el: e, w: [8, 8, 11], tick,
-      paint(p, u, b, R) {
-        p.box(INK, b.x, b.y, b.w, b.h, R);
-        if (mark) { const m = box(mark), g = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), t = document.createElementNS(g.namespaceURI, 'path'); t.setAttribute('d', art[1]); g.append(t); mark.append(g); const o = t.getBBox(), s = Math.min(m.h / (o.height + 3), m.w / (o.width + 3)); g.remove(); // up against the left edge, whatever shape the building is
-          p.line(INK, art[1], m.x + (1.4 - o.x) * s, m.y + (1.4 - o.y) * s, s, 2.8, 0); }
-        const f = far && flying(); if (f) { const a = box(far), s = a.w / 12, z = s * .9; // twelve cubes to the whole way, the last one still being printed
-          for (let i = 0; i < 12; i++) { const x = a.x + i * s, w = z * Math.min(1, f.done * 12 - i); if (w > z * .1) { p.cut(INK, x, a.y, w, z, z * .27); p.box(CLAY, x, a.y, w, z, z * .27); } else p.cut(INK, x + z * .36, a.y + z * .36, z * .28, z * .28, z * .09); } }
-      } };
-  },
-  weather(d) {
-    const T = d.weather, t = num(T?.tempC); if (t === null || flying() || !d.location || old(dayOf(d.updatedAt)) || old(dayOf(d.location.updatedAt))) return null;
-    const e = el('section', 'block weather on-dusk'), sky = el('div', 'sky'), temp = el('p', 'ink', String(deg(t))), hi = num(T.highC), lo = num(T.lowC), feels = num(T.feelsLikeC);
-    temp.append(el('span', 'sr', ' degrees'));
-    e.append(sky, temp, el('h2', '', str(T.summary, 60) || 'Weather'));
-    if (feels !== null && deg(feels) !== deg(t)) e.append(el('p', '', `Feels like ${deg(feels)}°.`));
-    if (hi !== null && lo !== null) e.append(el('p', '', `High ${deg(hi)}°, low ${deg(lo)}°.`));
-    const hm = /^\d\d:\d\d$/; if (hm.test(T.sunrise) && hm.test(T.sunset)) e.append(el('p', '', `Sun up ${T.sunrise}, down ${T.sunset}.`));
-    e.append(el('p', '', linked('Weather by Open-Meteo', 'https://open-meteo.com/'))); // its licence asks for this credit wherever the weather is shown
-    const c = num(T.code) ?? -1;
-    const kind = c < 0 ? 'none' : c < 2 ? 'clear' : c < 4 ? 'cloud' : c < 50 ? 'fog' : c < 70 || (c > 79 && c < 83) ? 'rain' : c < 80 || (c > 84 && c < 87) ? 'snow' : 'storm';
-    if (kind === 'none') sky.remove();
-    return { id: 'weather', el: e, hue: 'dusk', first: .5, w: [7, 7, 8],
-      paint(p, u, b, R) {
-        p.box(DUSK, b.x, b.y, b.w, b.h, R);
-        const a = setInk(p, paperOnDusk ? DUSK : INK, temp, paperOnDusk ? 0 : 1), size = a.size, dx = a.x + a.w + size * .02, dy = a.mid - size * .25, ds = size * .2;
-        if (paperOnDusk) p.cut(DUSK, dx, dy, ds, ds, ds * .3); else p.box(INK, dx, dy, ds, ds, ds * .3);
-        if (kind === 'none') return;
-        const s = box(sky), q = s.h, put = (ink, x, y, w, h, r) => { p.cut(DUSK, x, y, w, h, r); p.box(ink, x, y, w, h, r); };
-        if (kind === 'clear') { if (T.isDay === false) { put(EGG, s.x, s.y, q, q, q * .27); p.cut(EGG, s.x + q * .42, s.y - q * .08, q * .7, q * .7, q * .2); p.box(DUSK, s.x + q * .42, s.y - q * .08, q * .7, q * .7, q * .2); }
-          else { put(CLAY, s.x, s.y, q, q, q * .27); p.bare(s.x + q * .17, s.y + q * .17, q * .66, q * .66, q * .17); p.box(CLAY, s.x + q * .31, s.y + q * .31, q * .38, q * .38, q * .1); } }
-        if (kind === 'cloud') [[0, .4, .6, EGG], [.5, 0, 1, EGG], [1.36, .32, .68, CLAY]].forEach(([x, y, z, k]) => put(k, s.x + x * q, s.y + y * q, z * q, z * q, z * q * .27));
-        if (kind === 'fog') for (let i = 0; i < 4; i++) put(EGG, s.x + (i % 2) * u * .8, s.y + i * q * .27, s.w - u * .8, q * .16, q);
-        const wet = kind === 'rain' || kind === 'storm', cols = Math.floor(s.w / (u * (kind === 'snow' ? .5 : .62)));
-        if (wet || kind === 'snow') for (let j = 0; j < 3; j++) for (let i = 0; i < cols - (j % 2); i++) {
-          const x = s.x + (i + (j % 2) / 2) * (s.w / cols), y = s.y + j * q * .36;
-          if (wet) put((i * 3 + j) % 5 ? EGG : CLAY, x, y, u * .24, q * .28, u); else if ((i + j * 2) % 3) p.cut(DUSK, x, y, u * .3, u * .3, u * .09);
-        }
-        if (kind === 'storm') [[.5, 0], [.42, .33], [.5, .33], [.42, .66]].forEach(([x, y]) => put(CLAY, s.x + s.w * x, s.y + q * y, q * .32, q * .32, q * .08));
-      } };
-  },
-  upTo(d) {
-    const T = d.upTo, text = str(T?.text, 400), items = list(T?.items).map(i => str(i, 140)).filter(Boolean).slice(0, 6); if (!text && !items.length) return null;
-    const e = el('section', 'block upto on-egg'); e.append(el('h2', '', "What I'm up to")); if (text) e.append(el('p', '', text));
-    if (items.length) e.append(el('ul', '', ...items.map(i => el('li', '', el('span', '', i)))));
-    if (old(dayOf(T.updatedAt))) e.append(el('p', '', `I wrote this on ${niceDay(T.updatedAt)}.`));
-    return { id: 'upTo', el: e, hue: 'egg', first: .8, w: [9, 9, 11], paint(p, u, b, R) { p.box(EGG, b.x, b.y, b.w, b.h, R); } };
-  },
-  steps(d) {
-    const S = d.steps; if (!S) return null;
-    const day = dayOf(S.asOf), n = num(S.today), week = list(S.week?.days).filter(x => isDay(x.date) && num(x.steps) !== null).slice(-7), ref = day || today();
-    const mean = v => num(v?.dailyAverage) || null, avg = [[old(ref) ? 'that week' : 'this week', S.week], ...toDate(ref, S.month, S.year, mean)].map(([l, v]) => [l, mean(v)]).filter(v => v[1]);
-    if (n === null && !week.length && !avg.length) return null;
-    const e = el('section', 'block steps'), words = el('p'); let big = null, chart = null;
-    if (n !== null) e.append(big = el('p', 'ink', String(Math.round(n))), el('h2', '', ref === today() ? (n === 1 ? 'step today' : 'steps today') : `steps on ${niceDay(ref)}`)); else e.append(el('h2', '', 'Steps'));
-    const top = Math.max(1, ...week.map(w => w.steps)), unit = [500, 1000, 2000, 2500, 5000, 10000, 20000].find(v => top / v <= 5) || 50000, rows = top / unit;
-    if (week.length > 1) {
-      chart = el('div', 'chart'); chart.setAttribute('role', 'img'); chart.setAttribute('aria-label', week.map(w => `${niceDay(w.date)}, ${n0(w.steps)} steps`).join('. '));
-      week.forEach(w => chart.append(el('i', '', inUTC(w.date, { weekday: 'short' })))); e.append(chart);
-    }
-    if (avg.length) e.append(el('p', '', `I average ${and(avg.map(([l, v], i) => `${n0(v)}${i ? '' : ' a day'} ${l}`))}.`));
-    if (chart) e.append(el('p', '', `One cube is ${n0(unit)} steps.`));
-    return { id: 'steps', el: e, hue: 'egg', w: [10, 10, 11],
-      size(u) { if (chart) chart.style.paddingTop = rows * chart.clientWidth / 7 + 'px'; },
-      paint(p, u, b, R) {
-        p.box(EGG, b.x, b.y, b.w, b.h, R, .45, GRAIN);
-        if (big) setInk(p, INK, big);
-        if (chart) [...chart.children].forEach((c, i) => { const q = box(c), s = q.w, g = u * .035; for (let k = 0, left = week[i].steps / unit; left > .12; k++, left--) { const h = (s - 2 * g) * Math.min(1, left), y = q.y - k * s - g - h; p.cut(EGG, q.x + g, y, q.w - 2 * g, h, s * .25); p.box(CLAY, q.x + g, y, q.w - 2 * g, h, s * .25); } });
-      } };
-  },
-  flights(d) {
-    const F = d.flights?.latest; if (!F) return null;
-    const a = str(F.fromCity, 50) || str(F.from, 4), z = str(F.toCity, 50) || str(F.to, 4); if (!a || !z) return null;
-    const e = el('section', 'block flight on-dusk'), A = code(F.from), B = code(F.to); let route = null;
-    e.append(el('h2', '', `I last flew from ${a} to ${z}`));
-    if (A && B) { route = [el('span', 'ink', A), el('span', 'way'), el('span', 'ink', B)]; const r = el('p', 'route', ...route); r.setAttribute('aria-hidden', 'true'); e.append(r); }
-    const km = num(F.distanceKm), min = num(F.durationMin), late = num(F.delayMin);
-    for (const s of [[isDay(F.date) ? niceDay(F.date) : '', [str(F.airline, 60), str(F.number, 12)].filter(Boolean).join(' ')], [[km ? dist(km) : '', min ? span(min) : ''].filter(Boolean).join(' in '), str(F.aircraft, 60)]]) { const t = s.filter(Boolean).join(', '); if (t) e.append(el('p', '', t + '.')); }
-    if (late !== null) e.append(el('p', '', late > 4 ? `Landed ${n0(late)} minutes late.` : late < -4 ? `Landed ${n0(-late)} minutes early.` : 'Landed on time.'));
-    return { id: 'flights', el: e, hue: 'dusk', w: [11, 11, 12],
-      paint(p, u, b, R) {
-        p.box(DUSK, b.x, b.y, b.w, b.h, R);
-        if (!route) return; for (const c of [route[0], route[2]]) setInk(p, paperOnDusk ? DUSK : INK, c, paperOnDusk ? 0 : 1);
-        const w = box(route[1]), n = Math.max(2, Math.floor(w.w / (u * .42))), s = w.w / n, z = Math.min(s * .84, u * .5); // the way there, climbing and coming down
-        for (let i = 0; i < n; i++) { const y = w.y + (w.h - z) * (1 - Math.sin((i + .5) / n * Math.PI)); p.cut(DUSK, w.x + i * s, y, z, z, z * .27); p.box(i % 2 ? EGG : CLAY, w.x + i * s, y, z, z, z * .27); }
-      } };
-  },
-  countries(d, all) {
-    if (!year) return null;
-    const e = el('section', 'block year'), names = Object.keys(all), Y = all[year], pick = el('div', 'switch'); e.setAttribute('aria-label', 'Countries by year');
-    const btn = names.length > 1 ? names.map(y => { const b = el('button', 'ink', y); b.type = 'button'; b.setAttribute('aria-pressed', y === year); b.onclick = () => { if (y === year) return; const was = state(); year = y; only = null; remake(was); [...blocksEl.querySelectorAll('.switch button')].find(q => q.textContent === y)?.focus({ preventScroll: true }); }; return b; }) : [el('h2', 'ink', year)];
-    pick.append(...btn); e.append(pick);
-    const C = Y.countries, known = Y.known, done = Y.elapsed >= Y.total;
-    e.append(el('h2', '', C.length ? many(C.length, 'country', 'countries') : 'No days filled in yet'));
-    const all1 = C.length === 1 && known === Y.elapsed, said = !C.length ? '' : all1 ? (done ? `All ${known} days in ${the(C[0].name)}.` : known === 1 ? `One day in, spent in ${the(C[0].name)}.` : `${known} days in, all ${known} in ${the(C[0].name)}.`) : done ? '' : `${many(Y.elapsed, 'day')} in.`;
-    if (said) e.append(el('p', '', said));
-    if (known < Y.elapsed) e.append(el('p', '', `${many(Y.elapsed - known, 'day')} I'm not sure about, left blank.`));
-    const ul = el('ul'), sw = [];
-    C.forEach(c => { const i = el('i'), b = el('button', '', i, el('span', '', el('span', '', c.name), el('span', 'n', String(c.days)))); b.type = 'button'; b.setAttribute('aria-pressed', only === c.code); b.setAttribute('aria-label', `${c.name}, ${many(c.days, 'day')}. Show only these days`);
-      b.onclick = () => { const was = state(); only = only === c.code ? null : c.code; press1(); hideLabel(); print(was); }; b.code = c.code; sw.push([c.code, i]); ul.append(el('li', '', b)); });
-    if (C.length === 1) ul.className = 'one'; if (C.length) e.append(ul); e.style.setProperty('--cols', C.length > 7 ? 2 : 1); e.style.setProperty('--cube', [0, 3.4, 2, 1.5][C.length] || .86);
-    const F = Y.flights, fl = num(F?.count);
-    if (fl !== null) e.append(el('p', '', fl ? [many(fl, 'flight'), num(F.distanceKm) ? dist(F.distanceKm) : '', num(F.hoursInAir) ? `${many(Math.round(F.hoursInAir), 'hour')} in the air` : ''].filter(Boolean).join(', ') + '.' : done ? 'No flights.' : 'No flights yet.'));
-    return { id: 'countries', el: e, w: Object.values(all).some(y => y.countries.length > 7) ? [13, 13, 13] : [8, 8, 10], bare: true, rows: C.length,
-      paint(p, u) {
-        btn.forEach((b, i) => { const q = box(b), on = names[i] === year; if (names.length > 1) { p.box(on ? INK : EGG, q.x, q.y, q.w, q.h, u * .45); setInk(p, INK, b, on ? 0 : 1); } else setInk(p, INK, b); });
-        sw.forEach(([c, i]) => { const q = box(i); face(p, c, q.x, q.y, q.w);
-          if (C.length === 1 && q.w > u * 2) { const f = FACES[(faceOf.get(c) ?? 0) % 10], dark = f.some(([k, t]) => k === INK || (k === DUSK && t === 1 && paperOnDusk)), t = String(C[0].days), z = q.w * (t.length > 2 ? .48 : .62), mid = [q.x + q.w / 2, q.y + q.w / 2 + z * .25];
-            if (dark) for (const k of [INK, DUSK, CLAY, EGG]) p.type(k, t, ...mid, z, 0, 'center'); else p.type(INK, t, ...mid, z, 1, 'center'); } });
-      } };
-  },
-  music(d) {
-    const M = d.music, track = str(M?.track, 120), tops = list(M?.topArtists).map(a => str(a.name, 60)).filter(Boolean).slice(0, 3); if (!track && !tops.length) return null;
-    const e = el('section', 'block music'), art = el('div', 'art'), words = el('div', 'words'), src = safe(M.artworkUrl, 'art'), when = dayOf(M.playedAt);
-    if (src) art.append(picture(src));
-    if (track) {
-      const live = M.nowPlaying === true && !old(dayOf(d.updatedAt)), by = str(M.artist, 100);
-      words.append(el('h2', track.length > 36 ? 'long' : '', live ? "I'm playing " : 'I last played ', linked(track, safe(M.url, 'music')))); if (by) words.append(el('p', '', `By ${by}${!live && old(when) ? `, on ${niceDay(when)}` : ''}.`));
-    } else words.append(el('h2', '', 'Music'));
-    if (tops.length) words.append(el('p', '', `Most played: ${and(tops)}.`));
-    e.append(art, words);
-    return { id: 'music', el: e, hue: 'dusk', w: [11, 11, 12],
-      paint(p, u, b, R) {
-        const t = u * .55, a = box(art), s = a.w, r = u * .8, x = a.x + s + t; p.box(DUSK, b.x, b.y, b.w, b.h, R * 1.2, .45, DOT);
-        p.cut(DUSK, x, b.y + t, b.x + b.w - t - x, b.h - 2 * t, r); p.cut(DUSK, a.x, a.y, s, s, r); p.box(CLAY, a.x, a.y, s, s, r, art.firstChild ? .6 : 1, GRAIN);
-        if (!art.firstChild) { p.box(EGG, a.x + s * .16, a.y + s * .16, s * .68, s * .68, s * .16); p.box(DUSK, a.x + s * .32, a.y + s * .32, s * .36, s * .36, s * .09); p.bare(a.x + s * .45, a.y + s * .45, s * .1, s * .1, s * .03); }
-      } };
-  },
-  films(d) {
-    const F = d.films, seen = list(F?.recent).filter(f => str(f.title)).slice(0, 5), count = num(F?.yearCount); if (!seen.length && !count) return null;
-    const e = el('section', 'block films on-ink'), pics = seen.map(f => safe(f.posterUrl, 'poster')).filter(Boolean).slice(0, 4), rated = [], frames = [];
-    e.append(el('h2', '', 'Films I watched'));
-    if (pics.length) { const row = el('div', 'posters'); pics.forEach(src => { const f = el('div', '', picture(src)); frames.push(f); row.append(f); }); e.append(row); }
-    if (seen.length) e.append(el('ul', '', ...seen.map(f => { const r = num(f.rating), li = el('li', '', el('span', '', linked(str(f.title, 120), safe(f.url, 'film')))); if (r > 0 && r <= 5) { const i = el('i'); i.setAttribute('role', 'img'); i.setAttribute('aria-label', `${n1(r)} out of 5`); li.append(i); rated.push([i, r]); } return li; })));
-    if (count) e.append(el('p', '', `${many(count, 'film')} so far in ${today().slice(0, 4)}.`));
-    return { id: 'films', el: e, w: [10, 10, 12],
-      paint(p, u, b, R) {
-        p.box(INK, b.x, b.y, b.w, b.h, R);
-        frames.forEach(f => { if (f.firstChild) { const q = box(f); p.cut(INK, q.x, q.y, q.w, q.h, u * .35); p.box(CLAY, q.x, q.y, q.w, q.h, u * .35, .6, GRAIN); } });
-        rated.forEach(([i, r]) => { const q = box(i), s = q.w / 5, z = q.h; for (let k = 0; k < 5; k++) { const part = Math.min(1, r - k); // a half is half a cube, and what's missing is a dot
-          if (part > .2) { p.cut(INK, q.x + k * s, q.y, z * part, z, z * .27); p.box(CLAY, q.x + k * s, q.y, z * part, z, z * .27); } else p.cut(INK, q.x + k * s + z * .36, q.y + z * .36, z * .28, z * .28, z * .1); } });
-      } };
-  },
-  meetings(d) {
-    const M = d.meetings, ok = v => num(v?.count) !== null, wk = ok(M?.week) ? M.week : null; if (!M || ![M.week, M.month, M.year].some(ok)) return null;
-    const e = el('section', 'block meetings'), ref = dayOf(M.updatedAt) || today(), late = old(ref); let big = null;
-    const time = v => num(v.hours) ? `, ${many(v.hours, 'hour')}` : '';
-    if (wk) e.append(big = el('p', 'ink', n0(wk.count)), el('h2', '', `${wk.count === 1 ? 'meeting' : 'meetings'} ${late ? `in the week to ${niceDay(ref)}` : 'this week'}${time(wk)}`)); else e.append(el('h2', '', 'Meetings'));
-    for (const [l, v] of toDate(ref, M.month, M.year, v => ok(v) ? `${v.count} ${num(v.hours)}` : null)) e.append(el('p', '', `${n0(v.count)} ${l}${time(v)}.`));
-    return { id: 'meetings', el: e, hue: 'clay', w: [8, 8, 10],
-      paint(p, u, b, R) { const t = u * .7; p.box(CLAY, b.x, b.y, b.w, b.h, R * 1.25); p.cut(CLAY, b.x + t, b.y + t, b.w - 2 * t, b.h - 2 * t, R * .75); if (big) setInk(p, INK, big); } };
-  },
-  foot(d) {
-    const e = el('footer', 'block foot'), day = dayOf(d.updatedAt); if (d.sample) e.append(el('p', '', 'Sample data. None of this is real.'));
-    if (day) e.append(el('p', '', old(day) ? `Last updated on ${niceDay(day)}, so things may have moved on.` : `Updated on ${niceDay(day)}.`));
-    try { const u = new URL(config.homeUrl, location.href); if (/^https?:$/.test(u.protocol)) { const a = el('a', '', u.hostname); a.href = u.href; e.append(el('p', '', a)); } } catch {}
-    return { id: 'foot', el: e, w: [9, 9, 11], bare: true, paint() {} };
-  },
-};
-const press1 = () => blocksEl.querySelectorAll('.year li button').forEach(b => b.setAttribute('aria-pressed', only === b.code));
-
 /* ---------- The years, cleaned up ---------- */
 function readYears(raw) {
   const out = {}, codeOK = c => /^[A-Z]{2}$/.test(c);
@@ -436,198 +187,263 @@ function readYears(raw) {
   }
   return out;
 }
-
-/* ---------- Layout: blocks go down on the grid first, then the year takes every square that's left ---------- */
-let years = {}, blocks = [], cells = [], U = 40, W = 0, H = 0, N = 36, gap = 2;
-const showDays = () => year && config.cubes.includes('days');
-
-/* Each block takes the highest place it fits, then the leftmost, with at least a day between it and its neighbours */
-function pack(items, n, edge, air, first) { // air: rows of days left between blocks, one above the other
-  const out = first.map(b => ({ ...b })); let bottom = Math.max(...out.map(b => b.r + b.h));
-  for (const b of items) {
-    spot: for (let r = 1; ; r++) for (let c = edge; c + b.w <= n - edge; c++)
-      if (out.every(o => c + b.w + 1 <= o.c || o.c + o.w + 1 <= c || r + b.h + air <= o.r || o.r + o.h + air <= r)) { out.push({ id: b.id, w: b.w, h: b.h, c, r }); bottom = Math.max(bottom, r + b.h); break spot; }
+/* ---------- Setting: the browser lays the page out, and the press inks what it finds ---------- */
+let W = 0, H = 0, glass = [], years = {}, year = null, only = null, day = 0, paints = [], art = new Map();
+const SKY = 0, SUN = 1, LAND = 2;
+const boxOf = e => { const a = e.getBoundingClientRect(), b = sheet.getBoundingClientRect(); return { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height }; };
+const shows = id => config.cubes.includes(id);
+const only1 = (i, t) => `rgb(${[0, 1, 2].map(k => k === i ? Math.round(t * 255) : 0)})`;
+/* A plate canvas keeps one ink in each of red, green and blue */
+class Plate {
+  constructor(r, k) { const c = this.c = document.createElement('canvas'), x = this.x = c.getContext('2d'); c.width = Math.max(1, Math.round(r.w * k)); c.height = Math.max(1, Math.round(r.h * k)); x.fillStyle = '#000'; x.fillRect(0, 0, c.width, c.height); x.scale(c.width / r.w, c.height / r.h); x.translate(-r.x, -r.y); x.globalCompositeOperation = 'lighter'; }
+  ink(i, t = 1) { this.x.globalCompositeOperation = 'lighter'; this.x.fillStyle = this.x.strokeStyle = only1(i, t); return this.x; }
+  box(i, x, y, w, h, r, t) { const c = this.ink(i, t); c.beginPath(); c.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2)); c.fill(); }
+  disc(i, x, y, r, t) { const c = this.ink(i, t); c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); }
+  fade(i, y1, y2, stops, w) { const c = this.ink(i), g = c.createLinearGradient(0, y1, 0, y2); for (const [a, t] of stops) g.addColorStop(a, only1(i, t)); c.fillStyle = g; c.fillRect(0, y1, w, y2 - y1); }
+  bare(x, y, w, h, r) { const c = this.x; c.globalCompositeOperation = 'source-over'; c.fillStyle = '#000'; c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); }
+}
+/* Words go down where the browser put them: red under the glass, green small, blue big */
+function type(p, R) {
+  const x = p.x, w = document.createTreeWalker(page, NodeFilter.SHOW_TEXT), o = sheet.getBoundingClientRect(), r = document.createRange();
+  for (let n; n = w.nextNode();) {
+    const e = n.parentElement; if (!n.data.trim() || e.closest('.sr,[hidden]')) continue; const b = boxOf(e); if (b.y > R.y + R.h || b.y + b.h < R.y || b.x > R.x + R.w) continue;
+    const s = getComputedStyle(e), size = parseFloat(s.fontSize), link = e.closest('a') || e.closest('[aria-pressed=true]:not(.pill)'); x.font = `${s.fontWeight} ${size}px ${s.fontFamily}`; x.fillStyle = e.closest('.under') ? '#f00' : size > 22 ? '#00f' : '#0f0';
+    const up = x.measureText('x').fontBoundingBoxAscent;
+    const put = (a, z) => { r.setStart(n, a); r.setEnd(n, z); const q = r.getClientRects(); if (!q.length) return; if (q.length > 1 && z - a > 1) { for (let i = a; i < z; i++) put(i, i + 1); return; } x.fillText(n.data.slice(a, z), q[0].left - o.left, q[0].top - o.top + up); if (link) x.fillRect(q[0].left - o.left, q[0].top - o.top + up + size * .17, q[0].width, Math.max(1.5, size * .085)); };
+    for (const m of n.data.matchAll(/\S+/g)) put(m.index, m.index + m[0].length);
   }
-  const right = Math.max(...out.map(b => b.c + b.w)), low = out.reduce((s, b) => s + (b.r + b.h) * b.w, 0) / out.reduce((s, b) => s + b.w, 0);
-  return { out, bottom, score: bottom * 10 + (n - edge - right) * 2 + low };
 }
-/* Swap blocks, and try each a little wider or narrower, while it makes a tighter sheet. Early blocks stay near the top,
-   and blocks in the same ink stay apart. */
-function tidy(items, n, edge, first) {
-  const cost = o => {
-    const t = pack(o, n, edge, 1, first), hue = Object.fromEntries(o.map(b => [b.id, b.hue]));
-    o.forEach((b, i) => { t.score += Math.abs(i - items.findIndex(q => q.id === b.id)) * .4 + (b.first || 0) * t.out.find(q => q.id === b.id).r; });
-    for (const p of t.out) for (const q of t.out) if (p.id < q.id && hue[p.id] && hue[p.id] === hue[q.id] && p.c <= q.c + q.w + 1 && q.c <= p.c + p.w + 1 && p.r <= q.r + q.h + 1 && q.r <= p.r + p.h + 1) t.score += 6;
-    t.order = o; return t;
-  };
-  let best = null;
-  for (let turn = 0; turn < Math.max(1, Math.min(4, items.length)); turn++) {
-    let here = cost([...items.slice(turn), ...items.slice(0, turn)]);
-    for (let again = true, round = 0; again && round < 5; round++) {
-      again = false; const go = o => { const t = cost(o); if (t.score < here.score - .01) { here = t; again = true; } };
-      for (let i = 0; i < items.length; i++) { for (let j = i + 1; j < items.length; j++) { const o = here.order.slice(); [o[i], o[j]] = [o[j], o[i]]; go(o); } for (const z of here.order[i].sizes) { const o = here.order.slice(); o[i] = { ...o[i], ...z }; go(o); } }
-    }
-    if (!best || here.score < best.score) best = here;
+const draw = r => { const a = new Plate(r, press.k), b = new Plate(r, press.k); for (const f of paints) f(a); type(b, r); return [a.c, b.c]; };
+
+/* Every country gets its own print: one ink, two inks over each other, or a screen of one */
+const FACES = [[[SKY, 1]], [[LAND, 1]], [[SUN, 1]], [[SKY, 1], [LAND, 1]], [[SKY, .42]], [[SUN, 1], [LAND, 1]], [[LAND, .45]], [[SKY, 1], [SUN, 1]], [[SUN, .5], [LAND, .4]], [[SKY, .4], [SUN, 1]]];
+let faceOf = new Map();
+function face(p, code, x, y, s, r = s * .27) { const i = faceOf.get(code) ?? 0; for (const [ink, t] of FACES[i % 10]) p.box(ink, x, y, s, s, r, t); if (i % 20 > 9) p.bare(x + s * .3, y + s * .3, s * .4, s * .4, s * .12); }
+
+/* ---------- First screen ---------- */
+const cube = (id, big, ...lines) => { const e = el('section', 'cube glass ' + id); if (big) e.append(el('p', 'big', big)); for (const l of lines) if (l) e.append(el('p', '', l)); return e; };
+const credit = () => { const a = linked('Weather by ', 'https://open-meteo.com/'); a.append(el('span', 'whole', 'Open-Meteo')); return a; }; // its licence asks for this wherever the weather is shown
+const weatherNow = d => { const T = d.weather; return shows('weather') && num(T?.tempC) !== null && !flying() && d.location && !old(dayOf(d.updatedAt)) && !old(dayOf(d.location.updatedAt)) ? T : null; };
+const track = d => { const M = d.music; return shows('music') && str(M?.track, 120) ? { ...M, title: str(M.track, 120), by: str(M.artist, 100), live: M.nowPlaying === true && !old(dayOf(d.updatedAt)), when: dayOf(M.playedAt) } : null; };
+const stepsNow = d => { const S = d.steps, n = num(S?.today); return shows('steps') && n !== null ? { n, ref: dayOf(S.asOf) || today() } : null; };
+const sentence = t => { let out = ''; for (const s of t.match(/[^.!?]+[.!?]*\s*/g) || []) { if ((out + s).trim().length > 110) break; out += s; } return out.trim(); };
+function first(d) {
+  const up = flying(), L = shows('location') ? d.location : null, city = str(L?.city, 60), country = str(L?.country, 60), T = weatherNow(d), S = stepsNow(d), M = track(d), said = shows('upTo') ? sentence(str(d.upTo?.text, 400)) : '';
+  const hi = config.name ? `Hiya, I'm ${config.name}` : 'Hiya', late = L && isDay(L.updatedAt) && old(L.updatedAt), time = zoneOK(L?.timezone) && !late;
+  let say = hi + '.', place = 'Now', cubes = [];
+  if (up) { const F = up.F, a = str(F.fromCity, 50) || str(F.from, 4), b = str(F.toCity, 50) || str(F.to, 4); say = `${hi}, and I'm in the air${a && b ? ', going from' : '.'}`; place = a && b ? `${a} to\u00a0${b}` : 'Flying'; }
+  else if (city || country) { place = city || country; const where = city && country && country !== city ? the(country) : ''; say = late ? `${hi}. On ${niceDay(L.updatedAt)} I was in` : time ? `${hi}. It's ${clock()}${where ? ` in ${where}` : ''} and I'm in` : `${hi}, and I'm in`; }
+  if (up) {
+    const F = up.F, who = [str(F.airline, 60), str(F.number, 12)].filter(Boolean).join(' '), what = str(F.aircraft, 60);
+    cubes.push(cube('left', span(up.left), 'to go', `${span(up.gone)} in so far`)); if (who || num(F.distanceKm)) cubes.push(cube('plane', num(F.distanceKm) ? dist(F.distanceKm) : str(F.number, 12), who, what));
   }
-  return best;
+  if (T) cubes.push(cube('sky', `${deg(T.tempC)}°`, str(T.summary, 60), credit()));
+  const y = today().slice(0, 4), Y = years[y], C = Y?.countries.find(c => c.code === L?.countryCode);
+  if (shows('days') && C && !late) cubes.push(cube('here', String(C.days), `${C.days === 1 ? 'day' : 'days'} in ${the(C.name)} in ${y}`, !up && isDay(L.since) && L.since.slice(0, 10) <= today() && city ? `In ${city} since ${niceDay(L.since)}` : ''));
+  if (S) cubes.push(cube('walked', n0(S.n), S.ref === today() ? (S.n === 1 ? 'step today' : 'steps today') : `steps on ${niceDay(S.ref)}`));
+  if (M) cubes.push(cube(M.title.length > 24 ? 'song long' : 'song', M.title.length > 64 ? M.title.slice(0, 62).replace(/\s+\S*$/, '') + '…' : M.title, M.by ? `by ${M.by}` : '', M.live ? "I'm playing this now" : `I last played this${old(M.when) ? ` on ${niceDay(M.when)}` : ''}`));
+  cubes = cubes.slice(0, 4);
+  const h1 = el('h1', '', el('span', 'say', say + ' '), el('span', 'place under', place)), e = el('section', 'first', h1); if (said) e.append(el('p', 'now', said)); if (d.failed) e.append(el('p', 'now', "The latest isn't loading. Try again in a bit."));
+  if (cubes.length) { const c = el('div', 'cubes', ...cubes); c.style.setProperty('--n', cubes.length); c.dataset.n = cubes.length; e.append(c); }
+  paints.push(p => sky(p, boxOf(e), T, up));
+  return e;
 }
-const lastRow = (placed, n, count) => { let r = 0; for (; count > 0; r++) { let free = n; for (const b of placed) if (r >= b.r && r < b.r + b.h) free -= b.w; count -= free; } return r; };
-
-/* Big numbers shrink only when they have too many digits for their block */
-function fitNumber(e) {
-  const n = e.querySelector(':scope > .ink'); if (!n) return; n.style.fontSize = '';
-  const cs = getComputedStyle(e), room = e.clientWidth - parseFloat(cs.paddingLeft) * 2, need = parseFloat(getComputedStyle(n).fontSize) * .625 * (n.firstChild.length + (e.classList.contains('weather') ? .4 : 0));
-  if (need > room) n.style.fontSize = parseFloat(getComputedStyle(n).fontSize) * room / need + 'px';
-}
-
-function layout() {
-  const vw = root.clientWidth, phone = vw < 620, size = phone ? 2 : vw < 1080 ? 1 : 0;
-  W = Math.min(vw, 1840); N = phone ? (vw < 350 ? 12 : 13) : size ? Math.round(W / 37) : Math.max(29, Math.min(38, Math.round(W / 40)));
-  U = W / N; gap = U * .055;
-  const text = Math.max(16, Math.min(19, U * .43));
-  for (const [k, v] of [['u', U], ['text', text], ['big', text * 1.62], ['pad', phone ? 17 : U * .52]]) root.style.setProperty('--' + k, v + 'px');
-  sheet.style.width = W + 'px';
-  const by = Object.fromEntries(blocks.map(b => [b.id, b])), edge = phone ? 0 : 1, T = by.tiles, me = by.here, F = by.foot, inner = N - 2 * edge, tall = e => Math.ceil((e.offsetHeight + 2 * gap) / U - .04);
-  const total = showDays() ? Math.max(...Object.values(years).map(y => y.total)) : 0;
-  if (phone) T.fit(N, 9, 4.33); else { T.fit(inner - me.W[size] - 1, 6, 6); if (T.s < 3) T.fit(inner, 7, 5); }
-  const measure = (b, w) => { b.w = w; b.el.style.width = w * U - 2 * gap + 'px'; b.el.style.height = 'auto'; fitNumber(b.el); b.size?.(U); b.h = Math.max(tall(b.el), b.bare ? 0 : Math.round(w * .5)); return { w, h: b.h }; };
-  for (const b of blocks) if (b !== T) { const w = Math.min(inner, b.W[size]); b.sizes = phone || b.bare || b === me ? [] : [1, 2].filter(k => w + k <= inner).map(k => measure(b, w + k)); b.sizes.push(measure(b, w)); }
-  const Y = by.countries; if (Y) { const spare = yearHeight(Y, tall) - Y.h; if (spare > 0) { Y.h += spare; if (Y.rows && Y.rows < 8) Y.el.style.setProperty('--cube', Math.min(Y.rows > 1 ? 3 : 6.9, +Y.el.style.getPropertyValue('--cube') + (Y.h - (Y.el.offsetHeight + 2 * gap) / U - .1) / Y.rows)); } Y.sizes = [{ w: Y.w, h: Y.h }]; }
-  const rest = blocks.filter(b => b !== T && b !== me && b !== F); let placed;
-  if (phone) { // one after another, leaning left then right, with the year running down whichever side is free
-    const run = air => { let r = 1; const out = [T, me, ...rest].map((b, i) => { const q = { id: b.id, w: b.w, h: b.h, c: b === T ? Math.floor((N - b.w) / 2) : i % 2 ? 0 : N - b.w, r }; r += b.h + (b === T ? 1 : air); return q; }); return { out, bottom: r - air }; };
-    placed = run(1); for (let a = 2; total && a < 9; a++) { const t = run(a); if (t.bottom > lastRow(t.out, N, total) - 1) break; placed = t; }
-  } else {
-    const first = [{ id: 'tiles', w: T.w, h: T.h, c: edge, r: 1 }], others = rest.slice();
-    if (T.w + me.w + 1 <= inner) { if (T.w + me.w + 1 < inner) me.w = Math.min(inner - T.w - 1, me.w + 3); me.h = Math.max(me.h, T.h); first.push({ id: 'here', w: me.w, h: me.h, c: N - edge - me.w, r: 1 }); } else first.push({ id: 'here', w: me.w, h: me.h, c: edge, r: T.h + 2 });
-    placed = tidy(others, N, edge, first); const order = placed.order || []; for (let a = 2; total && a < 9; a++) { const t = pack(order, N, edge, a, first); if (t.bottom > lastRow(t.out, N, total) - 1) break; placed = t; }
-    // The last block in each row moves over to the right-hand edge
-    for (const b of placed.out) if (b.id !== 'tiles' && !placed.out.some(o => o !== b && o.c >= b.c + b.w && o.r < b.r + b.h + 1 && o.r + o.h + 1 > b.r)) b.c = N - edge - b.w;
-    // and the ones at the bottom stretch a little to finish level
-    for (const b of placed.out) { const d = placed.bottom - b.r - b.h; if (d > 0 && d < 3 && b.id !== 'tiles' && !placed.out.some(o => o !== b && o.r >= b.r + b.h && o.c < b.c + b.w + 1 && o.c + o.w + 1 > b.c)) b.h += d; }
-  }
-  for (const q of placed.out) Object.assign(by[q.id], q);
-  const solid = new Set(); for (const q of placed.out) for (let i = 0; i < q.w; i++) for (let j = 0; j < q.h; j++) solid.add((q.r + j) * N + q.c + i);
-  const enough = Math.max(placed.bottom + 1, Math.ceil((innerHeight / U) - F.h - .5)); let i = 0; cells = [];
-  for (; total ? cells.length < total : i < N * enough; i++) if (!solid.has(i)) cells.push([i % N, Math.floor(i / N)]);
-  // The footer takes the first clear space after the last day
-  const end = Math.max(placed.bottom, Math.ceil(i / N)), clear = (c, r) => (r * N + c > i || i % N === 0) && r * N + c >= i && placed.out.every(o => c + F.w <= o.c || o.c + o.w <= c || r + F.h <= o.r || o.r + o.h <= r);
-  F.r = end; F.c = phone ? 0 : N - edge - F.w;
-  if (!phone) spot: for (let r = Math.floor(i / N); r <= end; r++) for (let c = N - edge - F.w; c >= edge; c--) if (clear(c, r)) { F.r = r; F.c = c; break spot; }
-  H = Math.ceil((Math.max(F.r + F.h, end) + (phone ? .4 : 1)) * U); sheet.style.height = H + 'px';
-  for (const b of blocks) Object.assign(b.el.style, { left: b.c * U + gap + 'px', top: b.r * U + gap + 'px', width: b.w * U - 2 * gap + 'px', height: b.h * U - 2 * gap + 'px' });
-}
-/* The countries block is always as tall as its longest year, so switching never moves the rest of the page */
-function yearHeight(b, tall) {
-  const mine = year; let h = 0;
-  for (const y of Object.keys(years)) if (y !== mine) { year = y; const e = MAKE.countries(data, years).el; e.style.width = b.el.style.width; blocksEl.append(e); h = Math.max(h, tall(e)); e.remove(); }
-  year = mine; return h;
+/* The sky over the first screen: the sun, with a disc of cloud over it if there's cloud, or the moon if it's night */
+function sky(p, b, T, up) {
+  const h = b.h, tall = W < h, R = tall ? W * .37 : Math.min(h * .34, W * .22), x = tall ? W * .68 : W * .76, y = tall ? h * .27 : h * .37, c = num(T?.code) ?? 0, night = T?.isDay === false;
+  const end = root.clientHeight + 4; p.fade(SKY, 0, h, [[0, .05], [.5, .5], [.86, .94], [1, .97]], W); p.fade(SKY, h, end, [[0, .97], [.25, .8], [1, 0]], W);
+  if (night) { p.disc(LAND, x, y, R); p.x.globalCompositeOperation = 'multiply'; p.x.fillStyle = '#ff0'; p.x.beginPath(); p.x.arc(x + R * .5, y - R * .28, R * .86, 0, 7); p.x.fill(); return; }
+  p.disc(SUN, x, y, R); if (up || c > 1) { const s = c > 3 || up ? 1 : .7; p.disc(LAND, x - R * 1.12, y + R * .42, R * .62 * s, .98); if (c > 49) p.disc(LAND, x - R * 1.9, y + R * .62, R * .36, .5); }
 }
 
-const state = () => ({ year, only });
-function drawing(s) {
-  return p => {
-    const Y = showDays() ? years[s.year] : null, c = U - 2 * gap;
-    cells.forEach(([x, y], i) => {
-      const d = Y?.days[i], X = x * U + gap, V = y * U + gap, dot = () => { const z = U * .16; p.box(INK, X + (c - z) / 2, V + (c - z) / 2, z, z, z * .3); };
-      if (!d) { if (!Y) dot(); return; }
-      const month = d.date.endsWith('-01');
-      if (d.ahead || (s.only && d.code !== s.only)) { if (!month) dot(); }
-      else if (d.code) { face(p, d.code, X, V, c); if (month) p.bare(X + c * .1, V + c * .1, c * .8, c * .8, c * .19); }
-      else { p.box(INK, X + 1, V + 1, c - 2, c - 2, c * .27); p.cut(INK, X + 2.8, V + 2.8, c - 5.6, c - 5.6, c * .23); }
-    });
-    for (const b of blocks) { b.paint(p, U, { x: b.c * U + gap, y: b.r * U + gap, w: b.w * U - 2 * gap, h: b.h * U - 2 * gap }, U * .95);
-      if (b.bare || !b.el.matches('.on-ink,.on-dusk')) continue;
-      const t = [...b.el.querySelectorAll('h1,h2,p:not(.ink):not(.route),li')].filter(e => e.textContent).map(textBox); if (!t.length) continue;
-      const x = Math.min(...t.map(q => q.x)), y = Math.min(...t.map(q => q.y)), w = Math.max(...t.map(q => q.x + q.w)) - x, h = Math.max(...t.map(q => q.y + q.h)) - y; for (const i of [INK, DUSK]) p.smooth(i, x, y, w, h); }
-  };
-}
-function print(from) { press.print(W, H, drawing(state()), from === 'paper' ? () => {} : from && drawing(from)); }
-
-/* ---------- Which day is that? One control for the whole year: point, tap, or use the arrow keys ---------- */
+/* ---------- The year: a row for each month and a cube for each day ---------- */
 const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
-let day = -1, ring = null, tapped = -1, touch = 'mouse'; // WebKit can call the click after a tap a mouse, so go by what pressed down
+let cal = null, G = null;
+const cells = () => { const b = boxOf(cal), n = Math.min(44, W * .09), s = (b.w - n) / 31, row = b.h / 12; return { b, n, s, row, at: i => { const d = years[year].days[i].date; const m = +d.slice(5, 7) - 1, k = +d.slice(8, 10) - 1; return [b.x + n + k * s, b.y + m * row + (row - s) / 2, m, k]; } }; };
 const lastDay = () => Math.max(0, years[year].elapsed - 1);
-function dressDays() {
-  daysEl.hidden = !showDays(); daysEl.textContent = ''; if (daysEl.hidden) return;
-  const Y = years[year];
-  for (const [k, v] of Object.entries({ role: 'slider', tabindex: '0', 'aria-label': `Days of ${year}`, 'aria-valuemin': 1, 'aria-valuemax': Y.total, 'aria-valuenow': lastDay() + 1, 'aria-valuetext': dayText(lastDay()) })) daysEl.setAttribute(k, v);
-  Y.days.forEach((d, i) => { if (!d.date.endsWith('-01') || !cells[i]) return; const m = el('span', 'month', MONTHS[+d.date.slice(5, 7) - 1]); m.style.left = cells[i][0] * U + 'px'; m.style.top = cells[i][1] * U + 'px'; daysEl.append(m); });
+function dayText(i) { const Y = years[year], d = Y.days[i], when = inUTC(d.date, { day: 'numeric', month: 'long' }), n = Y.names.get(d.code) || d.code; return d.ahead ? `${when}, still to come` : !d.code ? `${when}, not sure where` : [when, d.city, d.city === n ? '' : n].filter(Boolean).join(', '); }
+function theYear() {
+  if (!year || !shows('countries')) return null;
+  const Y = years[year], C = Y.countries, names = Object.keys(years), done = Y.elapsed >= Y.total, all = C.length === 1 && Y.known === Y.elapsed, e = el('section', 'year');
+  const head = !C.length ? `${year}, with no days filled in yet` : all ? (done ? `All of ${year} in ${the(C[0].name)}` : Y.elapsed === 1 ? `One day into ${year}, spent in ${the(C[0].name)}` : `${Y.elapsed} days into ${year}, all in ${the(C[0].name)}`) : done ? `${many(C.length, 'country', 'countries')} in ${year}` : `${many(Y.elapsed, 'day')} into ${year}, ${many(C.length, 'country', 'countries')} so far`;
+  const top = el('div', 'top', el('h2', '', head)); if (names.length > 1) { const s = el('div', 'switch'); s.setAttribute('role', 'group'); s.setAttribute('aria-label', 'Year'); for (const y of names) { const b = el('button', 'pill' + (y === year ? ' glass' : ''), y); b.type = 'button'; b.setAttribute('aria-pressed', y === year); b.onclick = () => { if (y !== year) turnTo(y); }; s.append(b); } top.append(s); }
+  e.append(top);
+  if (shows('days')) {
+    cal = el('div', 'cal'); for (const [k, v] of Object.entries({ role: 'slider', tabindex: '0', 'aria-label': `Days of ${year}`, 'aria-valuemin': 1, 'aria-valuemax': Y.total })) cal.setAttribute(k, v);
+    MONTHS.forEach(m => cal.append(el('span', '', m))); const say = el('p', 'which', ' '); e.append(cal, say); wire(cal); day = lastDay(); paints.push(days);
+  } else cal = null;
+  const ul = el('ul', 'lands'); C.forEach(c => { const i = el('i'), b = el('button', '', i, el('span', '', c.name), el('span', 'n', many(c.days, 'day'))); b.type = 'button'; b.code = c.code; b.setAttribute('aria-pressed', only === c.code); if (!cal) b.disabled = true; b.onclick = () => { only = only === c.code ? null : c.code; pressed(); again([cal, ul], true); }; ul.append(el('li', '', b)); paints.push(p => { const q = boxOf(i); face(p, c.code, q.x, q.y, q.w); }); });
+  if (C.length) e.append(ul);
+  const notes = [], F = Y.flights, n = num(F?.count); if (Y.known < Y.elapsed) notes.push(`There ${Y.elapsed - Y.known === 1 ? 'is' : 'are'} ${many(Y.elapsed - Y.known, 'day')} I'm not sure about, left as outlines.`);
+  if (n !== null && shows('flights')) notes.push(n ? [many(n, 'flight'), num(F.distanceKm) ? dist(F.distanceKm) : '', num(F.hoursInAir) ? `${many(Math.round(F.hoursInAir), 'hour')} in the air` : ''].filter(Boolean).join(', ') + '.' : done ? 'No flights.' : 'No flights yet.');
+  if (notes.length) e.append(el('p', 'notes', notes.join(' ')));
+  return e;
 }
-function dayText(i) {
-  const Y = years[year], d = Y.days[i], when = inUTC(d.date, { day: 'numeric', month: 'long' }), n = Y.names.get(d.code) || d.code;
-  return d.ahead ? `${when}, still to come` : !d.code ? `${when}, not sure where` : [when, d.city, d.city === n ? '' : n].filter(Boolean).join(', ');
+const pressed = () => page.querySelectorAll('.lands button').forEach(b => b.setAttribute('aria-pressed', only === b.code));
+function days(p) {
+  G = cells(); const { s } = G, g = Math.max(.7, s * .055), c = s - 2 * g;
+  years[year].days.forEach((d, i) => { const [x, y] = G.at(i); if (d.ahead || (only && d.code !== only)) { const z = Math.max(2, s * .14); p.box(SKY, x + (s - z) / 2, y + (s - z) / 2, z, z, z * .3); } else if (d.code) face(p, d.code, x + g, y + g, c); else { p.box(SKY, x + g, y + g, c, c, c * .27); const w = Math.max(1, c * .07); p.bare(x + g + w, y + g + w, c - 2 * w, c - 2 * w, c * .22); } });
 }
-function showDay(i) {
-  if (!cells[i] || !years[year]?.days[i]) return hideLabel();
-  day = i; label.textContent = dayText(i); label.hidden = false;
-  if (!ring) { ring = el('div'); ring.id = 'ring'; sheet.append(ring); } ring.hidden = false;
-  const [x, y] = cells[i]; Object.assign(ring.style, { left: x * U - 1 + 'px', top: y * U - 1 + 'px', width: U + 2 + 'px', height: U + 2 + 'px', borderRadius: U * .3 + 'px' });
-  const w = label.offsetWidth, up = y * U - label.offsetHeight - 6;
-  label.style.left = Math.max(6, Math.min(W - w - 6, x * U + U / 2 - w / 2)) + 'px'; label.style.top = (up > scrollY ? up : (y + 1) * U + 6) + 'px';
-  daysEl.setAttribute('aria-valuenow', i + 1); daysEl.setAttribute('aria-valuetext', dayText(i));
+
+/* ---------- More of everything, on glass ---------- */
+/* Pictures in the glass are cut out of whatever's under them, so their ink stays clean */
+const chip = (p, x, y, w, h, t = 1, i = SKY) => { const r = Math.min(w, h) * .27; p.bare(x, y, w, h, r); p.box(i, x, y, w, h, r, t); };
+const slab = (id, title, ...kids) => el('section', 'slab glass ' + id, el('h2', '', title), ...kids);
+const lines = (...a) => a.filter(Boolean).map(t => el('p', '', t));
+const MORE = {
+  weather(d) {
+    const T = weatherNow(d); if (!T) return null; const hi = num(T.highC), lo = num(T.lowC), f = num(T.feelsLikeC), hm = /^\d\d:\d\d$/, sun = hm.test(T.sunrise) && hm.test(T.sunset), pic = sun && el('div', 'pic');
+    if (!sun && f === null && hi === null) return null;
+    if (sun) paints.push(p => { const q = boxOf(pic), min = t => +t.slice(0, 2) * 60 + +t.slice(3), a = min(T.sunrise), b = min(T.sunset), now = (min(clock()) - a) / (b - a), n = 17, z = Math.min(q.w / n * .74, q.h * .2); for (let i = 0; i < n; i++) { const t = i / (n - 1); chip(p, q.x + t * (q.w - z), q.y + (q.h - z) * (1 - Math.sin(t * Math.PI)), z, z, t <= now ? 1 : .3); } });
+    return slab('weather', 'Weather', pic, ...lines([f !== null ? `Feels like ${deg(f)}°.` : '', hi !== null && lo !== null ? `High ${deg(hi)}°, low ${deg(lo)}°.` : ''].filter(Boolean).join(' '), sun ? `Sun up at ${T.sunrise}, down at ${T.sunset}.` : ''), el('p', '', credit()));
+  },
+  steps(d) {
+    const S = d.steps; if (!S) return null; const ref = dayOf(S.asOf) || today(), wk = list(S.week?.days).filter(x => isDay(x.date) && num(x.steps) !== null).slice(-7), mean = v => num(v?.dailyAverage) || null;
+    const avg = [[old(ref) ? 'that week' : 'this week', S.week], ...toDate(ref, S.month, S.year, mean)].map(([l, v]) => [l, mean(v)]).filter(v => v[1]); if (wk.length < 2 && !avg.length) return null;
+    const top = Math.max(1, ...wk.map(w => w.steps)), unit = [500, 1000, 2000, 2500, 5000, 10000, 20000].find(v => top / v <= 5) || 50000; let pic = null;
+    if (wk.length > 1) { pic = el('div', 'pic chart', ...wk.map(w => el('span', '', inUTC(w.date, { weekday: 'short' })))); pic.setAttribute('role', 'img'); pic.setAttribute('aria-label', wk.map(w => `${niceDay(w.date)}, ${n0(w.steps)} steps`).join('. '));
+      paints.push(p => { const b = boxOf(pic); [...pic.children].forEach((c, i) => { const q = boxOf(c), high = b.h - 26, s = Math.min(q.w * .92, high / Math.max(3, top / unit)), g = s * .05, x = q.x + (q.w - s) / 2; for (let k = 0, left = wk[i].steps / unit; left > .1; k++, left--) { const h = (s - 2 * g) * Math.min(1, left); chip(p, x + g, b.y + high - k * s - g - h, s - 2 * g, h); } }); }); }
+    return slab('steps', 'Steps', pic, ...lines(avg.length ? `I average ${and(avg.map(([l, v], i) => `${n0(v)}${i ? '' : ' a day'} ${l}`))}.` : '', pic ? `One cube is ${n0(unit)} steps.` : ''));
+  },
+  flights(d) {
+    const F = d.flights?.latest; if (!F) return null; const a = str(F.fromCity, 50) || str(F.from, 4), z = str(F.toCity, 50) || str(F.to, 4), A = code(F.from), B = code(F.to); if (!a || !z) return null;
+    const km = num(F.distanceKm), min = num(F.durationMin), late = num(F.delayMin); let pic = null;
+    if (A && B) { const way = el('i'); pic = el('div', 'pic way', el('span', 'big', A), way, el('span', 'big', B)); pic.setAttribute('aria-hidden', 'true'); paints.push(p => { const q = boxOf(way), n = Math.max(4, Math.round(q.w / 18)), z = Math.min(q.w / n * .78, 16); for (let i = 0; i < n; i++) chip(p, q.x + i / (n - 1) * (q.w - z), q.y + (q.h - z) * (1 - Math.sin(i / (n - 1) * Math.PI)), z, z); }); }
+    const line = (...s) => { const t = s.filter(Boolean).join(', '); return t && t + '.'; };
+    return slab('flights', `I last flew from ${a} to ${z}`, pic, ...lines(line(isDay(F.date) ? niceDay(F.date) : '', [str(F.airline, 60), str(F.number, 12)].filter(Boolean).join(' ')), line([km ? dist(km) : '', min ? span(min) : ''].filter(Boolean).join(' in '), str(F.aircraft, 60)), late === null ? '' : late > 4 ? `Landed ${n0(late)} minutes late.` : late < -4 ? `Landed ${n0(-late)} minutes early.` : 'Landed on time.'));
+  },
+  music(d) {
+    const M = track(d), tops = list(d.music?.topArtists).map(a => str(a.name, 60)).filter(Boolean).slice(0, 3); if (!M && !tops.length) return null;
+    const pic = el('div', 'pic cover'), box = el('i'); pic.append(box); const src = safe(d.music.artworkUrl, 'art'); if (src) photo(src);
+    paints.push(p => { const q = boxOf(box), s = q.w, im = art.get(src); if (im) return halftone(p, im, q, 14); p.bare(q.x, q.y, s, s, s * .24); for (const [i, k] of [[SKY, 1], [SUN, .68], [SKY, .36]]) { if (k < 1) p.bare(q.x + s * (1 - k) / 2, q.y + s * (1 - k) / 2, s * k, s * k, s * k * .24); p.box(i, q.x + s * (1 - k) / 2, q.y + s * (1 - k) / 2, s * k, s * k, s * k * .24); } });
+    return slab('music', M ? linked(M.title, safe(M.url, 'music')) : 'Music', pic, ...lines(M ? `${M.live ? "I'm playing this now" : 'I last played this'}${M.by ? `, by ${M.by}` : ''}.` : '', tops.length ? `Most played: ${and(tops)}.` : ''));
+  },
+  films(d) {
+    const F = d.films, seen = list(F?.recent).filter(f => str(f.title)).slice(0, 4), count = num(F?.yearCount); if (!seen.length && !count) return null;
+    const shots = seen.map(f => safe(f.posterUrl, 'poster')).filter(Boolean); shots.forEach(photo); const ready = shots.filter(s => art.get(s)); let row = null;
+    if (ready.length) { row = el('div', 'pic posters', ...ready.map(() => el('i'))); paints.push(p => [...row.children].forEach((c, i) => halftone(p, art.get(ready[i]), boxOf(c), 8))); }
+    const ul = el('ul', '', ...seen.map(f => { const r = num(f.rating), li = el('li', '', el('span', '', linked(str(f.title, 90), safe(f.url, 'film')))); if (r > 0 && r <= 5) { const i = el('i'); i.setAttribute('role', 'img'); i.setAttribute('aria-label', `${n1(r)} out of 5`); li.append(i); paints.push(p => { const q = boxOf(i), s = q.w / 5, z = s * .84; for (let k = 0; k < 5; k++) { const w = Math.min(1, r - k); if (w > .2) chip(p, q.x + k * s, q.y + (q.h - z) / 2, z * w, z); else p.box(SKY, q.x + k * s + z * .36, q.y + q.h / 2 - z * .14, z * .28, z * .28, z * .08); } }); } return li; }));
+    return slab('films', 'Films I watched', row, seen.length ? ul : null, ...lines(count ? `${many(count, 'film')} so far in ${today().slice(0, 4)}.` : ''));
+  },
+  meetings(d) {
+    const M = d.meetings, ok = v => num(v?.count) !== null, wk = ok(M?.week) ? M.week : null; if (!M || ![M.week, M.month, M.year].some(ok)) return null; const ref = dayOf(M.updatedAt) || today(), time = v => num(v.hours) ? `, ${many(v.hours, 'hour')}` : ''; let pic = null;
+    if (wk && wk.count > 0) { pic = el('div', 'pic'); paints.push(p => { const q = boxOf(pic), n = Math.min(60, Math.round(wk.count)); let c = 1; while (Math.ceil(n / c) * (q.w / c) > q.h || q.w / c > 64) c++; const s = q.w / c; for (let i = 0; i < n; i++) chip(p, q.x + (i % c) * s, q.y + Math.floor(i / c) * s, s * .88, s * .88); }); }
+    return slab('meetings', wk ? `${n0(wk.count)} ${wk.count === 1 ? 'meeting' : 'meetings'} ${old(ref) ? `in the week to ${niceDay(ref)}` : 'this week'}` : 'Meetings', pic, ...lines(wk && num(wk.hours) ? `That's ${many(wk.hours, 'hour')}.` : '', ...toDate(ref, M.month, M.year, v => ok(v) ? `${v.count} ${num(v.hours)}` : null).map(([l, v]) => `${n0(v.count)} ${l}${time(v)}.`)));
+  },
+};
+/* Covers and posters go through the same halftone as everything else. They have to allow it (CORS); if not, they're left out. */
+function photo(src) { if (art.has(src)) return; art.set(src, null); const im = new Image(); im.crossOrigin = 'anonymous'; im.referrerPolicy = 'no-referrer'; im.onload = () => { art.set(src, im); remake(); }; im.src = src; }
+function halftone(p, im, q, r) {
+  const n = 160, c = document.createElement('canvas'); c.width = n; c.height = Math.round(n * q.h / q.w); const x = c.getContext('2d'), k = Math.max(n / im.width, c.height / im.height); x.drawImage(im, (n - im.width * k) / 2, (c.height - im.height * k) / 2, im.width * k, im.height * k);
+  let g; try { g = x.getImageData(0, 0, n, c.height); } catch { return; } const v = []; for (let i = 0; i < g.data.length; i += 4) v.push(g.data[i] * .3 + g.data[i + 1] * .59 + g.data[i + 2] * .11); const s = v.slice().sort((a, b) => a - b), lo = s[Math.floor(s.length * .04)], hi = Math.max(lo + 30, s[Math.floor(s.length * .96)]);
+  v.forEach((t, i) => { g.data[i * 4] = 255 * Math.max(0, Math.min(1, 1 - (t - lo) / (hi - lo))); g.data[i * 4 + 1] = 255; g.data[i * 4 + 2] = g.data[i * 4]; g.data[i * 4 + 3] = 255; }); x.putImageData(g, 0, 0);
+  p.bare(q.x, q.y, q.w, q.h, r); const z = p.x; z.save(); z.beginPath(); z.roundRect(q.x, q.y, q.w, q.h, r); z.clip(); z.globalCompositeOperation = 'source-over'; z.drawImage(c, q.x, q.y, q.w, q.h); z.restore();
 }
-function hideLabel() { day = -1; label.hidden = true; if (ring) ring.hidden = true; }
-const dayAt = e => { const b = sheet.getBoundingClientRect(), x = Math.floor((e.clientX - b.left) / U), y = Math.floor((e.clientY - b.top) / U); return cells.findIndex(c => c[0] === x && c[1] === y); };
-daysEl.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { const i = dayAt(e); if (i !== day) showDay(i); } });
-daysEl.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') hideLabel(); });
-daysEl.addEventListener('pointerdown', e => { touch = e.pointerType; });
-daysEl.addEventListener('mousedown', e => e.preventDefault()); // pointing at a day shouldn't take the focus
-daysEl.addEventListener('click', e => { if (touch === 'mouse') return; const i = dayAt(e); if (i < 0 || i === tapped) { tapped = -1; hideLabel(); } else { tapped = i; showDay(i); } });
-document.addEventListener('click', e => { if (!daysEl.contains(e.target)) { tapped = -1; hideLabel(); } });
-daysEl.addEventListener('focus', () => showDay(day < 0 ? lastDay() : day));
-daysEl.addEventListener('blur', hideLabel);
-daysEl.addEventListener('keydown', e => {
-  const n = years[year].total, i = day < 0 ? lastDay() : day;
-  const row = d => { const [x, y] = cells[i]; let best = i, near = 1e9; cells.forEach((c, k) => { if (k < n && Math.sign(c[1] - y) === d) { const q = Math.abs(c[1] - y) * 100 + Math.abs(c[0] - x); if (q < near) { near = q; best = k; } } }); return best; };
-  const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: n - 1, PageDown: i + 30, PageUp: i - 30 }[e.key] ?? (e.key === 'ArrowDown' ? row(1) : e.key === 'ArrowUp' ? row(-1) : null);
-  if (to === null) return; e.preventDefault(); showDay(Math.max(0, Math.min(n - 1, to))); ring.scrollIntoView({ block: 'nearest' });
-});
-addEventListener('keydown', e => { if (e.key !== 'Escape') return; hideLabel(); if (only) { const was = state(); only = null; press1(); print(was); } });
+function doing(d) { const T = d.upTo, text = str(T?.text, 400), items = list(T?.items).map(i => str(i, 140)).filter(Boolean).slice(0, 6), rest = text && sentence(text) !== text; if (!shows('upTo') || (!items.length && !rest)) return null;
+  return el('section', 'doing', el('h2', '', "What I'm up to"), el('div', '', rest ? el('p', '', text) : null, items.length ? el('ul', '', ...items.map(i => el('li', '', i))) : null, old(dayOf(T.updatedAt)) ? el('p', '', `I wrote this on ${niceDay(T.updatedAt)}.`) : null)); }
+function foot(d) {
+  const e = el('footer'), t = dayOf(d.updatedAt); if (d.sample) e.append(el('p', '', 'Sample data. None of this is real.')); if (t) e.append(el('p', '', old(t) ? `Last updated on ${niceDay(t)}, so things may have moved on.` : `Updated on ${niceDay(t)}.`));
+  try { const u = new URL(config.homeUrl, location.href); if (/^https?:$/.test(u.protocol)) { const a = el('a', '', u.hostname); a.href = u.href; e.append(el('p', '', a)); } } catch {} return e;
+}
 
 /* ---------- Putting it together ---------- */
-function remake(from) {
-  hideLabel(); tapped = -1; blocksEl.textContent = '';
-  const order = config.cubes.filter(id => MAKE[id] && !['tiles', 'here', 'foot'].includes(id));
-  blocks = ['tiles', 'here', ...order, 'foot'].map(id => MAKE[id](data, years)).filter(Boolean);
-  for (const b of blocks) { b.W = b.w; blocksEl.append(b.el); }
-  layout(); dressDays(); print(from);
+/* The place name is as big as it can be: on one line or two, with its feet under the glass */
+function fitPlace() {
+  const f = $('.first'), n = $('.place'), c = $('.cubes'), cs = getComputedStyle(f), wide = f.clientWidth - 2 * parseFloat(cs.paddingLeft), top = Math.max(...[...f.querySelectorAll('.say,.now')].map(e => boxOf(e).y + boxOf(e).h)) - boxOf(f).y;
+  const first = c && c.querySelector('.cube > *'), phone = W < 620, room = c ? Math.min(...[...c.children].slice(0, phone ? 2 : 4).map(q => boxOf(q.firstElementChild).y - boxOf(q).y)) - (phone ? 2 : 8) : 0, edge = c ? boxOf(c).y - boxOf(f).y : f.clientHeight - 30, gapTop = phone ? 10 : 22;
+  const x = document.createElement('canvas').getContext('2d', { willReadFrequently: true }); x.font = '500 100px ' + getComputedStyle(n).fontFamily; const w = n.textContent.trim().split(/ +/), m = t => { // measured from the ink itself, because browsers disagree about the space beside a letter
+    const q = x.measureText(t), c = x.canvas; c.width = Math.ceil(q.width) + 80; c.height = 10; c.height = 190; x.font = '500 100px ' + getComputedStyle(n).fontFamily; x.fillText(t, 40, 120); const d = x.getImageData(0, 0, c.width, 190).data; let l = c.width, r = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 90) { const k = (i >> 2) % c.width; if (k < l) l = k; if (k > r) r = k; }
+    return { w: Math.max(1, r - l + 1) / 100, up: q.actualBoundingBoxAscent / 100, down: Math.max(0, q.actualBoundingBoxDescent) / 100, left: (40 - l) / 100 }; };
+  let best = null; const tryRows = rows => { const q = rows.map(m), lead = .92, low = Math.max(.02, q.at(-1).down), tall = q[0].up + (rows.length - 1) * lead + low, sink = low + (phone ? 0 : low > .08 ? .13 : .2), free = edge - top - gapTop, most = phone ? 0 : Math.max(0, room), fits = wide / Math.max(...q.map(v => v.w)); let s = Math.min(fits, free / (tall - (c ? sink : 0)), (free + Math.max(0, room)) / tall); let under = Math.min(sink * s, most); if (under - low * s < 38) { s = Math.min(fits, Math.max(free / (tall - low), 0), (free + most) / tall); under = Math.min(low * s, most); } // too little under the glass would only get lost in its edge, so then the name stands on top
+    if (!best || s > best.s * 1.12) best = { s, rows, q, lead, tall, floor: edge + (!c ? 0 : under > (phone ? 20 : 44) ? under : -4) }; };
+  tryRows([w.join(' ')]); for (let i = 1; i < w.length; i++) tryRows([w.slice(0, i).join(' '), w.slice(i).join(' ')]);
+  n.textContent = ''; best.rows.forEach((r, i) => n.append(i ? ' ' : '', el('span', '', r))); const s = best.s; n.style.fontSize = s + 'px';
+  const mid = c ? best.floor - best.tall * s : Math.max(top + gapTop, (top + best.floor - best.tall * s) / 2); [...n.children].forEach((e, i) => { const up = x.measureText('x').fontBoundingBoxAscent / 100, dn = x.measureText('x').fontBoundingBoxDescent / 100; e.style.top = Math.max(top + gapTop, mid) + (best.q[0].up + i * best.lead - up) * s + 'px'; e.style.left = parseFloat(cs.paddingLeft) + best.q[i].left * s + 'px'; e.style.lineHeight = up + dn; });
 }
+const pane = (e, more = {}) => { const b = boxOf(e), m = Math.min(b.w, b.h); return { el: e, ...b, r: W < 620 ? Math.min(26, m / 2) : Math.min(44, m / 2), bevel: Math.min(W < 620 ? 24 : 40, m * .3), body: .5, zoom: .95, ...more }; };
+let lens = null;
+const lensAt = i => { const [x, y] = G.at(i), z = Math.max(W < 620 ? 40 : 0, G.s * 1.9); return { x: x + G.s / 2 - z / 2, y: y + G.s / 2 - z / 2, w: z, h: z, r: z * .3, bevel: z * .3, body: 0, zoom: .8, lens: true }; };
+function layout() {
+  W = root.clientWidth; for (const e of page.querySelectorAll('.big')) { e.style.fontSize = ''; const k = e.parentElement.clientWidth - 2 * parseFloat(getComputedStyle(e.parentElement).paddingLeft); if (!e.closest('.pic') && e.scrollWidth > k + 1) e.style.fontSize = parseFloat(getComputedStyle(e).fontSize) * k / e.scrollWidth + 'px'; } if (cal) $('.which').textContent = dayText(day); fitPlace(); H = Math.ceil(page.offsetHeight); glass = [...page.querySelectorAll('.glass')].map(e => pane(e, e.matches('.pill') ? { body: .2 } : e.matches('.slab') ? { body: .34, zoom: 1, bevel: W < 620 ? 18 : 30 } : {})); lens = null;
+  if (cal) { G = cells(); lens = lensAt(day); glass.push(lens); cal.setAttribute('aria-valuenow', day + 1); cal.setAttribute('aria-valuetext', dayText(day)); }
+}
+const ALL = () => ({ x: 0, y: 0, w: W, h: H });
+function ink() {
+  if (!press.start()) return flat(); press.size(W, H); press.plates = null; const [a, b] = draw(ALL()); press.plate(0, a); press.plate(1, b); a.width = b.width = 0;
+  Object.assign(lit, { x: aim.x, y: aim.y }); press.light = [lit.x, lit.y]; press.print(ALL()); press.show(ALL(), glass); root.classList.add('inked');
+}
+/* Print some of the page again, straight away or as it dries */
+let drying = 0;
+function again(els, slow) {
+  if (!press.gl) return ink(); const q = els.filter(Boolean).map(boxOf), pad = 14, x = Math.max(0, Math.min(...q.map(b => b.x)) - pad), y = Math.max(0, Math.min(...q.map(b => b.y)) - pad), r = { x, y, w: Math.min(W, Math.max(...q.map(b => b.x + b.w)) + pad) - x, h: Math.min(H, Math.max(...q.map(b => b.y + b.h)) + pad) - y };
+  const k = press.k, x2 = Math.min(press.w, Math.ceil((r.x + r.w) * k)), y2 = Math.min(press.h, Math.ceil((r.y + r.h) * k)); r.x = Math.floor(r.x * k) / k; r.y = Math.floor(r.y * k) / k; r.w = x2 / k - r.x; r.h = y2 / k - r.y;
+  const [a, b] = draw(r); press.patch(0, a, r); press.patch(1, b, r); cancelAnimationFrame(drying); const step = f => { press.print(r, f); press.show(r, glass); }; if (!slow || calm.matches) return step(1);
+  let t0 = 0; const go = t => { t0 ||= t; const f = Math.min(1, (t - t0) / 500); step(f); if (f < 1) drying = requestAnimationFrame(go); }; drying = requestAnimationFrame(go);
+}
+/* The glass cube on the calendar slides to whichever day you pick */
+let slide = 0;
+function goTo(i) {
+  i = Math.max(0, Math.min(years[year].total - 1, i)); if (i === day) return; day = i; const s = $('.which'), t = dayText(i); s.textContent = t; cal.setAttribute('aria-valuenow', i + 1); cal.setAttribute('aria-valuetext', t); if (!press.gl) return flat();
+  again([s]); const from = { x: lens.x, y: lens.y }, to = lensAt(i); let t0 = 0; cancelAnimationFrame(slide);
+  const step = t => { t0 ||= t; const f = calm.matches ? 1 : Math.min(1, (t - t0) / 160), e = 1 - (1 - f) ** 3, was = { ...lens }; lens.x = from.x + (to.x - from.x) * e; lens.y = from.y + (to.y - from.y) * e; const x = Math.min(was.x, lens.x) - 3, y = Math.min(was.y, lens.y) - 3; press.show({ x, y, w: Math.abs(was.x - lens.x) + lens.w + 6, h: Math.abs(was.y - lens.y) + lens.h + 6 }, glass); if (f < 1) slide = requestAnimationFrame(step); }; slide = requestAnimationFrame(step);
+}
+function wire(c) {
+  const at = e => { const o = sheet.getBoundingClientRect(), k = Math.floor((e.clientX - o.left - G.b.x - G.n) / G.s), m = Math.max(0, Math.min(11, Math.floor((e.clientY - o.top - G.b.y) / G.row))), n = new Date(Date.UTC(+year, m + 1, 0)).getUTCDate(); return (Date.UTC(+year, m, Math.max(0, Math.min(n - 1, k)) + 1) - Date.UTC(+year, 0, 1)) / DAY; };
+  let held = false; c.addEventListener('pointerdown', e => { held = true; goTo(at(e)); }); c.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' || held) goTo(at(e)); }); for (const t of ['pointerup', 'pointercancel']) c.addEventListener(t, () => { held = false; }); c.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') goTo(lastDay()); });
+  c.addEventListener('mousedown', e => e.preventDefault());
+  c.addEventListener('keydown', e => { const d = years[year].days[day].date, by = k => { const x = new Date(Date.UTC(+year, +d.slice(5, 7) - 1 + k + 1, 0)), n = Math.min(x.getUTCDate(), +d.slice(8, 10)); return x.getUTCFullYear() !== +year ? day : (Date.UTC(+year, x.getUTCMonth(), n) - Date.UTC(+year, 0, 1)) / DAY; };
+    const to = { ArrowRight: day + 1, ArrowLeft: day - 1, ArrowDown: by(1), ArrowUp: by(-1), PageDown: by(1), PageUp: by(-1), Home: 0, End: years[year].total - 1 }[e.key]; if (to === undefined) return; e.preventDefault(); goTo(to); });
+}
+addEventListener('keydown', e => { if (e.key === 'Escape' && only) { only = null; pressed(); again([cal, $('.lands')], true); } });
+function turnTo(y) { year = y; only = null; const h = scrollY; remake(); scrollTo(0, h); again([$('.year')], true); page.querySelector('.pill[aria-pressed=true]')?.focus({ preventScroll: true }); }
+
+/* Light follows the pointer, or the scroll, then settles and stops drawing */
+const aim = { x: 0, y: 0 }, lit = { x: 0, y: 0 }; let shining = 0, then = 0, mouse = null;
+function shine(t) {
+  if (!press.gl) return; const dx = aim.x - lit.x, dy = aim.y - lit.y, end = Math.hypot(dx, dy) < 2, e = end ? 1 : 1 - Math.exp(-Math.min(50, t - (then || t - 16)) / 90); then = end ? 0 : t; lit.x += dx * e; lit.y += dy * e; press.light = [lit.x, lit.y];
+  const a = scrollY - 20, b = a + innerHeight + 40; for (const g of glass) if (g.y < b && g.y + g.h > a && !(g.lens && slide < 0)) press.show({ x: g.x - 2, y: g.y - 2, w: g.w + 4, h: g.h + 4 }, glass); shining = end ? 0 : requestAnimationFrame(shine);
+}
+const point = (x, y) => { if (calm.matches) return; aim.x = x; aim.y = y; if (!shining) shining = requestAnimationFrame(shine); };
+const resting = () => [W * .16 + scrollY * .5, scrollY - innerHeight * .25];
+addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { mouse = [e.clientX, e.clientY]; point(mouse[0], mouse[1] + scrollY); } }, { passive: true });
+addEventListener('scroll', () => mouse ? point(mouse[0], mouse[1] + scrollY) : point(...resting()), { passive: true });
+document.documentElement.addEventListener('pointerleave', () => { mouse = null; point(...resting()); });
+
+/* No WebGL: the same plates laid flat, with panes drawn in CSS */
+function flat() {
+  root.classList.add('flat'); const x = canvas.getContext('2d'); if (!x) return; const k = press.k = Math.min(1.5, 8192 / H, Math.sqrt(12e6 / (W * H))), [a] = draw(ALL()); canvas.width = a.width; canvas.height = a.height; canvas.style.cssText = `width:${W}px;height:${H}px`; const c = inkset, P = rgb(c.paper); x.fillStyle = c.paper; x.fillRect(0, 0, a.width, a.height); x.globalCompositeOperation = 'multiply';
+  [c.sky, c.sun, c.land].forEach((h, i) => { const t = document.createElement('canvas'); t.width = a.width; t.height = a.height; const y = t.getContext('2d'); y.drawImage(a, 0, 0); y.globalCompositeOperation = 'multiply'; y.fillStyle = only1(i, 1); y.fillRect(0, 0, t.width, t.height); const g = y.getImageData(0, 0, t.width, t.height), D = g.data, v = rgb(h).map((q, j) => Math.min(1, q / P[j]) * 255); for (let j = 0; j < D.length; j += 4) { D[j + 3] = D[j + i]; D[j] = v[0]; D[j + 1] = v[1]; D[j + 2] = v[2]; } y.globalCompositeOperation = 'source-over'; y.putImageData(g, 0, 0); x.drawImage(t, 0, 0); });
+}
+/* A sheet of grain for words when there's no shader to wear them */
+function grain() { const c = document.createElement('canvas'); c.width = c.height = 180; const x = c.getContext('2d'), g = x.createImageData(180, 180); for (let i = 3; i < g.data.length; i += 4) g.data[i] = Math.random() < .13 ? 90 : 255; x.putImageData(g, 0, 0); root.style.setProperty('--grain', `url(${c.toDataURL()})`); }
+
+function remake() {
+  paints = []; page.textContent = ''; cal = null; page.append(...[first(data), theYear(), doing(data)].filter(Boolean)); const m = config.cubes.filter(id => MORE[id]).map(id => MORE[id](data)).filter(Boolean);
+  if (m.length) { const g = el('div', 'more', ...m); g.dataset.n = m.length; page.append(g); paints.unshift(p => under(p, boxOf(g))); } page.append(foot(data)); layout(); ink();
+}
+/* What the slabs lie on: the same sun, low, in one ink */
+function under(p, b) { p.fade(SUN, b.y - 80, b.y + b.h * .4, [[0, 0], [1, .42]], W); p.fade(SUN, b.y + b.h * .4, H, [[0, .42], [1, .42]], W); if (W < 620) for (const i of [0, 1, 2]) p.disc(SUN, W * (i % 2 ? .12 : .88), b.y + b.h * (.17 + i * .33), W * .44); else p.disc(SUN, W / 2, b.y + b.h / 2, Math.min(W * .3, b.h * .56)); }
+
 const json = u => fetch(u, { cache: 'no-cache' }).then(r => { if (!r.ok) throw Error(r.status); return r.json(); });
 async function read() {
   try { const d = await json(SOURCE); if (!d || typeof d !== 'object') throw 0; data = d; } catch { if (!data.updatedAt) data = { failed: true }; }
   if (zoneOK(data.location?.timezone)) zone = data.location.timezone;
-  if (data.location && !landmarks) landmarks = await json(HOME + 'assets/landmarks.json').catch(() => null);
-  years = readYears(data.years); year = Object.keys(years).at(-1) ?? null; only = null;
-  const sum = new Map(); for (const y of Object.values(years)) for (const c of y.countries) sum.set(c.code, (sum.get(c.code) || 0) + c.days);
-  faceOf = new Map([...sum].sort((a, b) => b[1] - a[1]).map(([c], i) => [c, i])); // most days first, and the same print in every year
+  years = readYears(data.years); for (const y of Object.keys(years)) if (+y < config.firstYear) delete years[y];
+  if (!years[year]) year = years[today().slice(0, 4)] ? today().slice(0, 4) : Object.keys(years).at(-1) || null;
+  const sum = new Map(); for (const y of Object.values(years)) for (const c of y.countries) sum.set(c.code, (sum.get(c.code) || 0) + c.days); faceOf = new Map([...sum].sort((a, b) => b[1] - a[1]).map(([c], i) => [c, i]));
 }
-async function setUp() {
-  const c = await json(HOME + 'config.json').catch(() => ({})), hex = /^#[0-9a-f]{6}$/i;
-  for (const k of ['name', 'title', 'description', 'homeUrl']) if (typeof c[k] === 'string') config[k] = c[k].slice(0, 200);
-  for (const k in config.palette) if (hex.test(c.palette?.[k])) config.palette[k] = c.palette[k];
-  Object.assign(config.units, c.units); config.units.distance = String(config.units.distance);
-  if (Array.isArray(c.cubes)) config.cubes = [...new Set(c.cubes)];
-  if (config.title) document.title = config.title; if (config.description) $('meta[name=description]').content = config.description;
-  colours();
-}
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); press.gl = null; cancelAnimationFrame(shining); shining = 0; }); canvas.addEventListener('webglcontextrestored', () => ink());
 async function start() {
-  root.classList.add('wet');
-  const fonts = Promise.race([Promise.allSettled(['700 40px Cube', '700 40px "Cube stand-in"', '600 18px "Familjen Grotesk"'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 2500))]);
-  await Promise.all([setUp(), read(), fonts]);
-  remake('paper'); root.classList.remove('wet');
-  const again = () => { hideLabel(); layout(); dressDays(); print(); };
-  let wide = root.clientWidth, wait; addEventListener('resize', () => { clearTimeout(wait); wait = setTimeout(() => { if (root.clientWidth !== wide) { wide = root.clientWidth; again(); } }, 120); });
-  document.fonts.addEventListener('loadingdone', () => { const h = H; again(); return h; });
-  // The clock and the flight move on the minute, and stop while nobody's looking
-  let timer, up = !!flying();
-  const tick = async () => {
-    clearTimeout(timer); if (document.hidden) return;
-    if (up !== !!flying()) { up = !!flying(); await read(); up = !!flying(); remake(state()); } // landed: back to the ground, with whatever's new
-    else if (blocks.find(b => b.tick)?.tick()) print();
-    if (!data.sample) timer = setTimeout(tick, 60050 - Date.now() % 60000);
-  };
-  document.addEventListener('visibilitychange', tick); tick();
+  try { const c = await json(HOME + 'config.json'), hex = o => o && ['ink', 'sky', 'sun', 'land', 'glass', 'paper'].every(k => /^#[0-9a-f]{6}$/i.test(o[k])); if (!list(c.palettes).every(hex) || !list(c.palettes).length) delete c.palettes; Object.assign(config, c); } catch {}
+  inkset = config.palettes[(+ask.get('palette') || +config.palette || 1) - 1] || config.palettes[0]; for (const k of ['ink', 'sky', 'sun', 'land', 'glass', 'paper']) root.style.setProperty('--' + k, inkset[k]); $('meta[name=theme-color]').content = inkset.paper;
+  if (config.title) document.title = config.title; if (config.description) $('meta[name=description]').content = config.description;
+  grain(); await Promise.all([read(), ...['500 40px Sentient', '600 16px "Familjen Grotesk"'].map(f => document.fonts.load(f).catch(() => {}))]); W = root.clientWidth; [aim.x, aim.y] = resting(); remake(); await document.fonts.ready; if (page.querySelector('.place')) document.fonts.addEventListener('loadingdone', () => { layout(); ink(); });
+  let w = root.clientWidth, h = innerHeight, wait = 0; addEventListener('resize', () => { clearTimeout(wait); wait = setTimeout(() => { if (root.clientWidth === w && Math.abs(innerHeight - h) < 140) return; w = root.clientWidth; h = innerHeight; layout(); ink(); }, 120); });
+  setInterval(() => { if (document.hidden || data.sample) return; const s = $('.say'); if (!s) return; const f = flying(), set = (e, t) => { if (e && e.textContent !== t) { e.textContent = t; return true; } };
+    if (started !== !!f) { started = !!f; return remake(); }
+    if (!f) { if (set(s, s.textContent.replace(/\d\d:\d\d/, clock()))) again([s]); return; }
+    const c = $('.left'), [a, , b] = c.children; if (set(a, span(f.left)) | set(b, `${span(f.gone)} in so far`)) again([c]); }, 3e4); let started = !!flying();
+  setInterval(async () => { if (document.hidden || data.sample) return; const was = JSON.stringify(data); await read(); if (JSON.stringify(data) !== was) remake(); }, 6e5);
 }
 start();
 })();

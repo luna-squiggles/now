@@ -4,13 +4,12 @@
   "description": "Where I am, what I'm up to, and how the year is going.",
   "homeUrl": "/",
   "firstYear": 2026,
-  "palette": {
-    "ink": "#2f3231",
-    "dusk": "#78566f",
-    "clay": "#bb796a",
-    "duckEgg": "#9fb8b6",
-    "paper": "#e8e1e7"
-  },
+  "palette": 1,
+  "palettes": [
+    { "name": "Pink and sunflower", "ink": "#1c1857", "sky": "#ff48b0", "sun": "#ffc21a", "land": "#4cc3ee", "glass": "#ff8fd0", "paper": "#f8f2ea" },
+    { "name": "Orange and mint", "ink": "#063b3a", "sky": "#ff6a3d", "sun": "#e6ef3a", "land": "#5fd6cb", "glass": "#ffae8a", "paper": "#f6f3e6" },
+    { "name": "Violet and lime", "ink": "#1b0c40", "sky": "#9d7dff", "sun": "#ff6440", "land": "#7fe03c", "glass": "#b9a2ff", "paper": "#f3f0f2" }
+  ],
   "units": { "distance": "km", "temperature": "C" },
   "cubes": ["flight", "location", "weather", "upTo", "steps", "countries", "days", "flights", "music", "films", "meetings"]
 }
