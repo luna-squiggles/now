@@ -16,7 +16,7 @@ const config = {
   name: '', title: '', description: '', homeUrl: '/', palette: 1, shine: .4, glassiness: 1.12, wordsOnGlass: 'clean', widgets: ['countries', 'cities'], yearLinks: 'query',
   palettes: [{"ink": "#1b1533", "paper": "#f7f5f1", "sky": "#ff8fb0", "sun": "#ffd23d", "land": "#6353dc", "glass": "#ffffff", "wash": [], "cloud": 0, "mark": "land", "stain": 0.95, "body": 0.15, "stains": ["#ff93b4", "#c9dc4f", "#8fd0ee", "#ffa95a", "#bba2f7", "#ffd84a"], "home": 0.4, "pill": "#ffd84a", "map": {"land": ["sun", 1], "route": "land", "port": "sky"}, "peak": {"far": ["sky", 0.35], "face": ["land", 0.45], "shade": ["land", 1]}, "foot": ["sky", "sun"], "tabs": ["sky", "land"]}],
   units: { distance: 'km', temperature: 'C' },
-  cubes: ['flight', 'location', 'weather', 'steps', 'countries', 'cities', 'days', 'flights', 'music', 'films', 'meetings', 'writing', 'code', 'tabs', 'climbed', 'dictated', 'claude'],
+  cubes: ['flight', 'location', 'weather', 'steps', 'countries', 'cities', 'days', 'flights', 'music', 'films', 'meetings', 'writing', 'code', 'tabs', 'climbed', 'dictated', 'claude', 'whatsapp', 'emails'],
   blogHosts: [], // where links to blog posts may go, such as "blog.example.com"
   /* The credits at the foot of the page. Each is shown only while its data is. Open-Meteo's licence needs its links kept.
      "profiles" in config.json has your own pages, and those are the big links, e.g. {"films": "https://letterboxd.com/you/"}. */
@@ -33,6 +33,8 @@ const config = {
     { for: 'writing', what: 'Writing', links: [['Substack', 'https://substack.com/']] },
     { for: 'code', what: 'Contributions', links: [['GitHub', 'https://github.com/']] },
     { for: 'dictated', what: 'Dictation', links: [['Wispr Flow', 'https://wisprflow.ai/']] },
+    { for: 'emails', what: 'Emails', links: [['Apple Mail', 'https://support.apple.com/guide/mail/welcome/mac']] },
+    { for: 'whatsapp', what: 'Messages', links: [['WhatsApp', 'https://www.whatsapp.com/']] },
     { for: 'claude', what: 'Messages', links: [['Claude Code', 'https://claude.com/claude-code']] },
     { for: 'type', what: 'Type', links: [['Familjen Grotesk', 'https://fonts.google.com/specimen/Familjen+Grotesk']] },
   ],
@@ -288,7 +290,7 @@ const stat = (label, n, line, unit) => el('div', 'stat', el('p', 'label', label)
 const specs = [], suppliers = [];
 const now = {
   widget: s => { specs.push(s); }, widgets: f => { suppliers.push(f); },
-  el, str, num, list, n0, n1, many, the, and, isDay, niceDay, inUTC, today, span, dist, split, safe, linked, stat, old, dayOf, config,
+  el, str, num, list, n0, n1, many, the, and, isDay, niceDay, inUTC, today, span, dist, split, safe, linked, stat, old, dayOf, deg, config,
   SKY, SUN, LAND, INKS, cellsOf: n => cellsOf(n || columnsNow()), chip, halftone, photo: src => { photo(src); return art.get(src); }, boxOf, get mark() { return markInk(); }, get inks() { return inkset; }, get years() { return years; },
 };
 /* What a widget is told about the year that's been picked, and about itself */
@@ -510,9 +512,9 @@ function theMap() {
 }
 /* ---------- The foot of the page. It lies flat and unprinted under the sheet, and lifting the sheet uncovers it ---------- */
 function foot(d) {
-  const any = k => Object.values(years).some(y => y.totals[k]), used = { weather: !asked && weatherNow(d), steps: d.steps || any('steps'), flights: d.flights?.latest || flying() || $('.map'), map: $('.map'), climbed: d.climbed?.peak || any('climbed'), dictated: d.dictated || any('dictated'), claude: d.claude || any('claude'), music: d.music || any('music'), films: d.films || any('films'), meetings: d.meetings || any('meetings'), granola: shows('meetings') && list(d.meetings?.sources).includes('granola'), writing: d.writing?.words || any('writing'), code: d.code || any('code'), type: true };
+  const any = k => Object.values(years).some(y => y.totals[k]), used = { weather: (!asked && weatherNow(d)) || any('weather'), whatsapp: any('whatsapp'), emails: any('emails'), steps: d.steps || any('steps'), flights: d.flights?.latest || flying() || $('.map'), map: $('.map'), climbed: d.climbed?.peak || any('climbed'), dictated: d.dictated || any('dictated'), claude: d.claude || any('claude'), music: d.music || any('music'), films: d.films || any('films'), meetings: d.meetings || any('meetings'), granola: shows('meetings') && list(d.meetings?.sources).includes('granola'), writing: d.writing?.words || any('writing'), code: d.code || any('code'), type: true };
   const web = u => { try { return new URL(u).protocol === 'https:' ? u : null; } catch { return null; } }, mine = [], from = [];
-  for (const s of list(config.sources)) if (used[s.for] && (s.for === 'map' || s.for === 'type' || s.for === 'granola' || shows(s.for))) { const own = web(config.profiles?.[s.for]), links = list(s.links); if (own) mine.push([str(links[0]?.[0], 60), own]); else if (links.length) from.push([s.for, str(s.what, 40), links.map(([t, u]) => linked(str(t, 60), web(u)))]); }
+  for (const s of list(config.sources)) if (used[s.for] && (s.for === 'map' || s.for === 'type' || s.for === 'granola' || shows(s.for))) { const own = web(config.profiles?.[s.for]), links = list(s.links); if (own) mine.push([str(links[0]?.[0], 60), own]); else if (links.length) { const all = links.map(([t, u]) => linked(str(t, 60), web(u))), what = str(s.what, 40), had = from.find(f => f[1] === what); if (had) had[2].push(...all); else from.push([s.for, what, all]); } }
   if (!asked) for (const y of pastYears()) mine.push([String(y), addressOf(y)]); try { const u = new URL(config.homeUrl, location.href); if (/^https?:$/.test(u.protocol)) mine.push([u.hostname, u.href]); } catch {}
   /* One line of thanks. A licence goes in brackets, because Open-Meteo asks for it to be there */
   const p = el('p', 'credits'), row = el('p', 'mine'), t = dayOf(d.updatedAt), city = !asked && !flying() && shows('location') ? str(d.location?.city, 60) || str(d.location?.country, 60) : null;

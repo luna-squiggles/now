@@ -131,6 +131,9 @@ const week = stepDays.slice(-7);
 const latestFirst = [...flights].reverse();
 
 totals[2027].steps.dailyAverage = avg(stepDays);
+const felt = (temp, city, countryCode, date) => ({ temp, city, countryCode, date });
+Object.assign(totals[2026], { whatsapp: { sent: 9340, since: null }, emails: { sent: 412, received: 3268, since: null }, weather: { hottest: felt(34, 'New York', 'US', '2026-06-24'), coldest: felt(-9, 'Seoul', 'KR', '2026-12-27') } });
+Object.assign(totals[2027], { whatsapp: { sent: 286, since: null }, emails: { sent: 17, received: 143, since: null }, weather: { hottest: felt(9, 'Busan', 'KR', '2027-01-08'), coldest: felt(-4, 'Busan', 'KR', '2027-01-03') } });
 const years = { 2026: year('2026', 365, timeline26), 2027: year('2027', 10, timeline27) };
 for (const y of Object.keys(years)) years[y].totals = totals[y];
 

@@ -1,8 +1,8 @@
-// Sends landed flights, and totals for meetings, tabs, dictation and Claude messages, from this Mac to your /now page.
+// Sends landed flights, and totals for meetings, tabs, dictation, Claude messages, WhatsApps and emails, from this Mac to your /now page.
 //   node tools/now/mac/sync.mjs --dry-run   shows counts, sends nothing
 // Settings: ~/.config/now/sync.json, for example
 //   { "url": "https://example.com/now/ingest", "flighty": true, "granolaEmail": "", "tabOrganiser": "" }
-// Dictation and Claude messages are only looked at when their cube is in now/config.json.
+// Dictation, Claude messages, WhatsApps and emails are only looked at when their cube is in now/config.json, and only sent to a site that takes them.
 // Secrets are in the Keychain: see the README. NowSync.app passes calendar times in on stdin.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -15,6 +15,8 @@ import { covered, totals } from './meetings.mjs';
 import { HISTORY, readMessages } from './claude.mjs';
 import { INSIGHTS, readWords } from './dictated.mjs';
 import { readTabs } from './tabs.mjs';
+import { WHATSAPP, readSent } from './whatsapp.mjs';
+import { findMail, readEmails } from './mail.mjs';
 import { DAY, addDays } from '../../../netlify/functions/now-lib/util.mjs';
 
 const dry = process.argv.includes('--dry-run'), folder = join(homedir(), '.config/now');
@@ -57,6 +59,11 @@ if (cubes.includes('tabs') && settings.tabOrganiser) await attempt('tabs', async
   body.tabs.open = await readTabs(settings.tabOrganiser);
 });
 
+// Newer things go separately, and only to a site that says it takes them: an older one would refuse the lot.
+const extra = {};
+if (cubes.includes('whatsapp') && existsSync(WHATSAPP)) await attempt('whatsapp', () => { const found = readSent(now, timezone); if (found) extra.whatsapp = found; });
+if (cubes.includes('emails') && findMail()) await attempt('emails', () => { const found = readEmails(now, timezone); if (found) extra.emails = found; });
+
 const days = read('days.json', null); // corrections by hand: [{ "from", "to", "countryCode", "city" }]
 if (days) body.days = days;
 const films = read('films.json', null); // films by hand: [{ "title", "year", "watchedOn", "rating" }]
@@ -64,6 +71,8 @@ if (films) body.films = films;
 
 console.log(`flights: ${body.flights?.flights.length ?? 0}${body.flights?.current ? ' and one in the air' : ''}; meetings: ${body.meetings ? 'totals ready' : 'none'}; tabs: ${body.tabs?.open ?? 'none'}`);
 for (const [key, field] of [['claude', 'messages'], ['dictated', 'words']]) if (body[key]) console.log(`${key}: ${body[key].days.reduce((n, d) => n + d[field], 0)} ${field} since ${body[key].since}`);
+if (extra.whatsapp) console.log(`whatsapp: ${extra.whatsapp.days.reduce((n, d) => n + d.sent, 0)} sent since ${extra.whatsapp.since}`);
+if (extra.emails) console.log(`emails: ${['sent', 'received'].map(k => `${extra.emails[k].reduce((n, d) => n + d.emails, 0)} ${k}`).join(' and ')} since ${extra.emails.since}`);
 if (!dry && Object.keys(body).length) await attempt('sending', async () => {
   const token = secret('token');
   if (!settings.url?.startsWith('https://') || !token) throw new Error('add the url to sync.json and the token to the Keychain first');
@@ -84,7 +93,8 @@ if (!dry && Object.keys(body).length) await attempt('sending', async () => {
   };
   const answer = await send(body);
   console.log('sent', JSON.stringify(answer.saved));
-  // Earlier months go separately, and only to a site that says it takes them: an older one would refuse the lot.
+  const newer = Object.fromEntries(Object.entries(extra).filter(([k]) => answer.takes?.includes(k)));
+  if (Object.keys(newer).length) console.log('sent', JSON.stringify((await send(newer)).saved));
   if (months?.length && answer.takes?.includes('meetings.months')) {
     await send({ meetings: { ...body.meetings, months } });
     console.log(`sent ${months.length} months of meetings, from ${months[0].month}`);

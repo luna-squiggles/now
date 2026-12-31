@@ -14,6 +14,9 @@ Every source is optional. Whatever isn't connected is left off the page.
 | Contributions | Your public GitHub graph. It includes private work if your profile does | `GITHUB_USERNAME` |
 | Words dictated | Wispr Flow for Mac | Wispr Flow |
 | Messages to Claude | Claude Code in the terminal on your Mac | Claude Code |
+| WhatsApps sent | WhatsApp for Mac | WhatsApp for Mac, linked to your phone |
+| Emails sent and received | Apple Mail | Your accounts set up in Mail |
+| Hottest and coldest day | Open-Meteo, from the towns you were in | Nothing |
 | Tabs open | A tab organiser of your own on your Mac. Not included | `tabOrganiser` in `sync.json` |
 
 The other settings are in `.env.example`.
@@ -71,7 +74,9 @@ Things to know:
 - Meetings are sent as totals: how many, and how many hours.
 - Dictation covers every device on your Wispr Flow account. Its counts come from a file that isn't documented, so an update could stop them.
 - Claude messages are the ones typed in Claude Code on this Mac, not claude.ai, the desktop app or a phone.
-- Dictation, Claude and tabs are read only if `dictated`, `claude` and `tabs` are in `cubes`.
+- For WhatsApp, only the date and kind of each message you sent are read. For Mail, it's dates, folders and sender addresses; the addresses are used to recognise your own and never leave the Mac. Only the number per day is sent, never names, subjects or messages. macOS asks for Full Disk Access before the helper can open Mail.
+- Junk and drafts aren't counted as email received; the bin is.
+- Dictation, Claude, tabs, WhatsApp and email are read only if `dictated`, `claude`, `tabs`, `whatsapp` and `emails` are in `cubes`.
 
 ## Music hours
 

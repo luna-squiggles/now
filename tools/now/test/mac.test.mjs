@@ -12,6 +12,8 @@ import { countWords } from '../mac/dictated.mjs';
 import { countTabs, readTabs } from '../mac/tabs.mjs';
 import { FILES, add, months } from '../mac/music-export.mjs';
 import { covered, hours, merge, totals } from '../mac/meetings.mjs';
+import { readSent } from '../mac/whatsapp.mjs';
+import { readEmails } from '../mac/mail.mjs';
 
 const secs = s => Date.parse(s) / 1000, ms = Date.parse;
 
@@ -199,4 +201,27 @@ test('music record: read from a zip inside a zip, and never says what was played
     assert.ok(![good, bad].some(r => /SECRET/.test(r.stdout + r.stderr)));
     assert.deepEqual(readdirSync(scratch), []); // nothing left behind
   } finally { rmSync(folder, { recursive: true }); }
+});
+
+const made = (sql, look) => {
+  const folder = mkdtempSync(join(tmpdir(), 'now-test-')), path = join(folder, 'x.db');
+  try { const db = new DatabaseSync(path); db.exec(sql); db.close(); return look(path); } finally { rmSync(folder, { recursive: true, force: true }); }
+};
+
+test('WhatsApp: only what you sent, by local day, and never the words', () => {
+  const t = s => secs(s) - 978307200, found = made(`CREATE TABLE ZWAMESSAGE (ZISFROMME, ZMESSAGETYPE, ZMESSAGEDATE, ZTEXT);
+    INSERT INTO ZWAMESSAGE VALUES (1, 0, ${t('2027-01-02T10:00:00Z')}, 'LEAK'), (1, 1, ${t('2027-01-02T16:00:00Z')}, 'LEAK'), (0, 0, ${t('2027-01-02T10:00:00Z')}, 'LEAK'),
+      (1, 59, ${t('2027-01-02T10:00:00Z')}, NULL), (1, 14, ${t('2027-01-02T10:00:00Z')}, NULL), (1, 0, ${t('2027-01-09T10:00:00Z')}, 'the future'), (1, 0, 0, NULL);`, path => readSent(ms('2027-01-05T00:00:00Z'), 'Asia/Tokyo', path));
+  assert.deepEqual(found, { asOf: '2027-01-05T00:00:00.000Z', timezone: 'Asia/Tokyo', since: '2027-01-02', days: [{ date: '2027-01-02', sent: 1 }, { date: '2027-01-03', sent: 1 }] });
+});
+
+test('Mail: each email once, whichever folders it is in, without junk or drafts', () => {
+  const at = secs('2027-01-02T10:00:00Z'), row = (id, sender, box, { global = id, deleted = 0, type = 0 } = {}) => `INSERT INTO messages VALUES (${id}, ${global}, ${sender}, ${at}, ${at}, ${box}, ${deleted}, ${type}, 'LEAK');`;
+  const found = made(`CREATE TABLE mailboxes (url); INSERT INTO mailboxes VALUES ('imap://A/INBOX'), ('imap://A/Sent%20Messages'), ('imap://A/Junk'), ('imap://B/%5BGmail%5D/All%20Mail'), ('imap://B/%5BGmail%5D/Sent%20Mail'), ('imap://A/Drafts'), ('imap://A/Deleted%20Messages');
+    CREATE TABLE addresses (address, comment); INSERT INTO addresses VALUES ('me@example.com', 'LEAK'), ('Me@Example.org', ''), ('friend@example.net', 'LEAK');
+    CREATE TABLE labels (message_id, mailbox_id); CREATE TABLE messages (ROWID INTEGER PRIMARY KEY, global_message_id, sender, date_received, date_sent, mailbox, deleted, type, subject);
+    ${row(1, 3, 1)} ${row(2, 1, 2)} ${row(3, 3, 3)} ${row(4, 2, 4)} INSERT INTO labels VALUES (4, 5); ${row(5, 3, 4)} ${row(6, 1, 6)} ${row(7, 3, 7)}
+    ${row(8, 3, 7, { global: 1 })} ${row(9, 3, 1, { deleted: 1 })} ${row(10, 3, 1, { type: 5 })} ${row(11, 1, 1)}`, path => readEmails(ms('2027-01-05T00:00:00Z'), 'UTC', path));
+  assert.deepEqual([found.sent, found.received, found.since], [[{ date: '2027-01-02', emails: 2 }], [{ date: '2027-01-02', emails: 3 }], '2027-01-02']);
+  assert.ok(!JSON.stringify(found).includes('LEAK'));
 });

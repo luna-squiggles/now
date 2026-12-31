@@ -684,7 +684,7 @@ test('meetings: what an older version stored is kept, and past months never shri
   await s.ok({ meetings: { ...p, months: [{ month: '2026-12', count: 0, hours: 0 }] } }, now); // a calendar that has forgotten
   assert.deepEqual([(await total()).total, (await total()).months[11]], [60, 6]);
   for (const bad of [{ month: '2026-13', count: 1, hours: 1 }, { month: '2026-12', count: 1, hours: 1, title: 'SECRET' }, { month: '2026-12-04', count: 1, hours: 1 }]) assert.equal((await s.send({ meetings: { ...p, months: [bad] } }, now)).status, 400);
-  assert.deepEqual((await s.send({ meetings: p }, now)).takes, ['meetings.months', 'photos', 'music.account', 'music.months', 'location.country']);
+  assert.deepEqual((await s.send({ meetings: p }, now)).takes, ['meetings.months', 'photos', 'music.account', 'music.months', 'location.country', 'whatsapp', 'emails']);
   const late = site(); // an autumn start: the months it has, and since when
   await late.ok({ meetings: { ...p, months: [{ month: '2026-11', count: 2, hours: 1 }, { month: '2026-12', count: 3, hours: 1.25 }] } }, now);
   const t = (await late.see(now)).years[2026].totals.meetings;
@@ -919,4 +919,57 @@ test('1 January 2027: last year is whole, and the new one is there with almost n
   const { years } = await t.see(after);
   assert.deepEqual([Object.keys(years), years[2026].totals.steps.total, years[2027].totals.steps, years[2027].countries], [['2026', '2027'], 36500, null, []]);
   assert.equal((await site().see(after)).years, null); // and a site with nothing at all still has nothing
+});
+
+test('whatsapp and emails: a year of each, that never falls, and nothing but numbers', async () => {
+  const s = site(), asOf = '2026-12-30T12:00:00Z', at = { asOf, timezone: 'UTC', since: '2025-06-01' };
+  await s.ok({
+    whatsapp: { ...at, days: [{ date: '2025-12-31', sent: 50 }, { date: '2026-02-01', sent: 7 }, { date: '2026-12-30', sent: 5 }] },
+    emails: { ...at, sent: [{ date: '2026-02-01', emails: 2 }], received: [{ date: '2025-12-31', emails: 9 }, { date: '2026-12-30', emails: 30 }] },
+  }, asOf);
+  const see = async now => { const t = (await s.see(now)).years[2026].totals; return [t.whatsapp, t.emails]; };
+  const want = [{ sent: 12, since: null }, { sent: 2, received: 30, since: null }];
+  assert.deepEqual(await see('2026-12-30T13:00:00Z'), want);
+  // The bin is emptied, and messages are deleted: what was counted stays.
+  const later = { asOf: '2026-12-30T18:00:00Z', timezone: 'UTC', since: '2026-12-01' };
+  await s.ok({ whatsapp: { ...later, days: [{ date: '2026-12-30', sent: 1 }] }, emails: { ...later, sent: [], received: [{ date: '2026-12-30', emails: 3 }] } }, later.asOf);
+  assert.deepEqual(await see('2026-12-30T19:00:00Z'), want);
+  assert.deepEqual((await s.see('2027-01-20T12:00:00Z')).years[2026].totals.emails, { ...want[1] }); // and once the year is over
+  for (const body of [
+    { whatsapp: { ...at, days: [{ date: '2026-12-01', sent: 1, chat: 'LEAK' }] } }, { emails: { ...at, sent: [], received: [], subjects: ['LEAK'] } },
+    { emails: { ...at, sent: [{ date: '2026-12-01', emails: 1, to: 'LEAK' }], received: [] } }, { emails: { ...at, sent: [] } }, { past: { temps: {} } },
+  ]) assert.equal((await s.send(body, asOf)).status, 400, JSON.stringify(body));
+  assert.ok(!('whatsapp' in await s.see(asOf)) && !('past' in await s.see(asOf)));
+});
+
+test('hottest and coldest day: only finished days, only where you were, looked up once', async () => {
+  const asked = []; let blank = null;
+  const answer = body => new Response(JSON.stringify(body));
+  const fetch = async url => {
+    const u = new URL(url), q = Object.fromEntries(u.searchParams); asked.push(u.hostname.split('.')[0]);
+    if (u.hostname.startsWith('geocoding')) return answer({ results: q.name === 'Nowhere' ? [] : [{ country_code: 'ZZ' }, { country_code: q.countryCode, latitude: q.name === 'Osaka' ? 34 : 60, longitude: 1 }] });
+    if (!u.hostname.startsWith('archive')) throw new Error('not needed');
+    const time = range(q.start_date, q.end_date, 'x', 0).map(d => d.date), warm = +q.latitude === 34;
+    return answer({ daily: { time, temperature_2m_max: time.map(d => (d === blank ? null : warm ? 31.6 : 2)), temperature_2m_min: time.map(d => (d === '2027-01-03' ? -0.2 : warm ? 20 : -11.5)) } });
+  };
+  const s = site({ fetch }), now = '2027-01-05T03:00:00Z';
+  await s.ok({ days: [{ from: '2026-12-30', to: '2027-01-02', countryCode: 'JP', city: 'Osaka' }, { from: '2027-01-03', to: '2027-01-05', countryCode: 'NO', city: 'Bodo' }, { from: '2027-01-04', to: '2027-01-04', countryCode: 'NO', city: 'Nowhere', also: true }] }, now);
+  blank = '2027-01-04'; // not recorded yet
+  let y = (await s.see(now)).years;
+  assert.deepEqual(y[2026].totals.weather, { hottest: { temp: 32, city: 'Osaka', countryCode: 'JP', date: '2026-12-30' }, coldest: { temp: 20, city: 'Osaka', countryCode: 'JP', date: '2026-12-30' } });
+  assert.deepEqual(y[2027].totals.weather.coldest, { temp: 0, city: 'Bodo', countryCode: 'NO', date: '2027-01-03' });
+  const first = asked.filter(h => h === 'archive-api').length; assert.equal(first, 2);
+  await s.see('2027-01-05T04:00:00Z');
+  assert.equal(asked.filter(h => h === 'archive-api').length, first); // too soon to ask again
+  blank = null;
+  y = (await s.see('2027-01-05T10:00:00Z')).years;
+  assert.deepEqual(y[2027].totals.weather.coldest, { temp: -11, city: 'Bodo', countryCode: 'NO', date: '2027-01-04' });
+  assert.equal(asked.filter(h => h === 'archive-api').length, first + 1);
+  await s.see('2027-01-05T20:00:00Z');
+  assert.equal(asked.filter(h => h === 'archive-api').length, first + 1); // all known, and today isn't over
+  asked.length = 0;
+  const off = site({ fetch, config: { firstYear: 2026, cubes: ['countries'] } });
+  await off.ok({ days: [{ from: '2026-12-30', to: '2027-01-02', countryCode: 'JP', city: 'Osaka' }] }, now);
+  assert.equal((await off.see(now)).years[2027].totals.weather, null);
+  assert.equal(asked.length, 0); // weather is switched off, so nothing is looked up
 });

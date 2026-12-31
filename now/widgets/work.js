@@ -1,7 +1,9 @@
-/* Meetings, GitHub, words dictated and published, Claude Code, and tabs. How to write a widget is at the top of travel.js
+/* Meetings, messages, emails, GitHub, words dictated and published, Claude Code, and tabs. How to write a widget is at the top of travel.js
 
    Each picture is made of the thing it counts:
      meetings    the coffee it took
+     whatsapp    a heap of speech bubbles, each for a round number of messages
+     emails      an envelope for what I sent, and beside it what came back: one for each time over
      code        GitHub's own grid of days
      dictated    a mouth, and the words coming out of it
      published   a page of newspaper. Each month's writing is an article, with an initial at its head
@@ -36,6 +38,52 @@
       return [stat('Meetings', n0(T.total), hours ? `${hours < 100 ? n1(hours) : n0(hours)} ${hours === 1 ? 'hour' : 'hours'}` : null), a];
     },
     css: css('meetings'),
+  });
+
+  /* A shape in ink on cleared paper, so things can lie on top of each other. draw(g) makes the path */
+  const lay = (p, x, y, turn, halo, tone, path, marks) => {
+    const g = p.x; g.save(); g.translate(x, y); g.rotate(turn); g.lineJoin = 'round'; g.globalCompositeOperation = 'source-over'; g.fillStyle = g.strokeStyle = '#000'; path(g); g.fill(); g.lineWidth = halo * 2; g.stroke();
+    p.ink(now.mark, tone); path(g); g.fill(); g.globalCompositeOperation = 'source-over'; g.fillStyle = g.strokeStyle = '#000'; if (tone < .9) p.ink(now.mark, 1); marks?.(g); g.restore();
+  };
+
+  /* ---------- WhatsApps ---------- */
+  now.widget({
+    id: 'whatsapp', shows: 'whatsapp', sizes: ['1x1', '2x1'], stain: 1,
+    read: c => !num(c.totals.whatsapp?.sent) ? null : c.totals.whatsapp,
+    draw(T, c) {
+      const a = art('A heap of speech bubbles');
+      c.paint(p => {
+        const b = boxOf(a); if (b.h < 26) return; const n = Math.max(1, Math.round(T.sent / step(T.sent, 6))), rows = []; for (let left = n, k = Math.ceil((Math.sqrt(8 * n + 1) - 1) / 2); left > 0; k = Math.max(1, k - 1)) { rows.push(Math.min(k, left)); left -= k; }
+        const wide = 1 + (rows[0] - 1) * .84, w = Math.min(b.w / wide, b.h / (.76 + (rows.length - 1) * .46), 84), h = w * .6, halo = Math.max(1.8, w * .05), mid = b.x + b.w - w * wide / 2; let i = 0;
+        const bubble = side => g => { const r = h * .42; g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, r); g.moveTo(side * w * .12, h * .4); g.lineTo(side * w * .4, h * .78); g.lineTo(side * w * .38, h * .2); g.closePath(); };
+        const inside = [g => { for (const k of [-1, 0, 1]) { g.beginPath(); g.arc(k * w * .2, 0, w * .062, 0, TAU); g.fill(); } }, g => { g.fillRect(-w * .3, -h * .2, w * .6, h * .13); g.fillRect(-w * .3, h * .07, w * .38, h * .13); }, g => { const s = h * .3; g.beginPath(); g.moveTo(0, s); g.bezierCurveTo(-s * 1.7, -s * .1, -s * .8, -s * 1.3, 0, -s * .4); g.bezierCurveTo(s * .8, -s * 1.3, s * 1.7, -s * .1, 0, s); g.fill(); }];
+        rows.forEach((k, j) => { for (let m = 0; m < k; m++, i++) lay(p, mid + (m - (k - 1) / 2) * w * .84, b.y + b.h - h * .72 - j * w * .46, (chance(i + 40) - .5) * .22, halo, (m + j) % 2 ? .4 : 1, bubble(m < k / 2 ? -1 : 1), inside[(m + j * 2) % 3]); });
+      });
+      return [stat('WhatsApps sent', n0(T.sent)), a];
+    },
+    css: css('whatsapp'),
+    cases: { one: { sent: 1 }, few: { sent: 14 }, most: { sent: 98500 } },
+  });
+
+  /* ---------- Emails ---------- */
+  now.widget({
+    id: 'emails', shows: 'emails', sizes: { any: ['2x1', '1x1'], 2: ['1x1', '2x1'] }, stain: 2,
+    read: c => !num(c.totals.emails?.sent) ? null : c.totals.emails,
+    draw(T, c) {
+      const got = num(T.received), a = art(got ? 'One envelope, beside a pile of them falling over' : 'An envelope');
+      c.paint((p, q) => {
+        const b = boxOf(a); if (b.h < 24) return; const n = got ? Math.max(1, Math.min(9, Math.round(got / T.sent))) : 0, loose = n > 7 ? 2 : 0, pile = n - loose, w = Math.min(b.w * (n ? .3 : .6), b.h / (n > 1 ? 1.05 : .68), 78), h = w * .64, up = pile > 1 ? Math.min(h * .62, (b.h - h * 1.25) / (pile - 1)) : 0, floor = b.y + b.h - h / 2, halo = Math.max(1.5, w * .045);
+        const letter = (x, y, turn, tone) => lay(p, x, y, turn, halo, tone, g => { g.beginPath(); g.roundRect(-w / 2, -h / 2, w, h, w * .07); }, g => { g.lineWidth = Math.max(1.6, w * .055); g.lineCap = 'round'; g.beginPath(); g.moveTo(-w * .43, -h * .38); g.lineTo(0, h * .12); g.lineTo(w * .43, -h * .38); g.stroke(); });
+        if (!n) return letter(b.x + b.w - w / 2 - 2, floor, 0, 1);
+        /* The higher it gets the further it leans, and the last few are already on their way down */
+        const X = b.x + b.w - w * (loose ? 1.5 : pile > 3 ? .85 : .55); letter(b.x + w / 2 + 1, floor, 0, 1);
+        for (let k = 0; k < pile; k++) { const t = k / 6; letter(X + (chance(k + 3) - .5) * w * .14 + t * t * w * .3, floor - k * up, (chance(k + 21) - .5) * .12 + t * t * .3, k % 2 ? .4 : 1); }
+        if (loose) { letter(X + w * .98, floor - (b.h - h) * .5, 1.05, .4); letter(X + w * .94, floor - h * .04, -.16, 1); }
+      });
+      return [stat('Emails sent', n0(T.sent), got ? `${n0(got)} received` : null), a];
+    },
+    css: css('emails') + '.w-emails[data-size="2x1"] .art{flex-basis:62%}',
+    cases: { one: { sent: 1 }, even: { sent: 40, received: 38 }, few: { sent: 12, received: 61 }, most: { sent: 5210, received: 91400 } },
   });
 
   /* ---------- GitHub: a corner of its own picture, in five strengths. A drawing, not a chart: the squares don't stand for days, but there are never more filled than there were contributions ---------- */
@@ -117,7 +165,7 @@
         for (let k = 0; k < n; k++) { const x = end - tip - (n - k) * pitch; g.beginPath(); g.moveTo(x, y); g.lineTo(x + t, y); g.lineTo(x + t + tip, y + h / 2); g.lineTo(x + t, y + h); g.lineTo(x, y + h); g.lineTo(x + tip, y + h / 2); g.fill(); }
         g.fillRect(end, y, cur, h);
       });
-      return [stat('Messages to Claude', n0(T.total)), a];
+      return [stat(c.w > 1 ? 'Messages to Claude' : 'Claude messages', n0(T.total)), a];
     },
     css: css('claude'),
   });

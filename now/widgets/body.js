@@ -1,4 +1,4 @@
-/* Steps, climb, music and films. How to write a widget is at the top of travel.js */
+/* Steps, climb, the hottest and coldest days, music and films. How to write a widget is at the top of travel.js */
 (window.NOW ||= []).push(now => {
   const { el, num, str, list, n0, n1, stat } = now, TAU = Math.PI * 2;
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -71,6 +71,41 @@
     },
     css: `.w-climb .range{flex:1;min-height:0;min-width:0}.w-climb[data-size="2x1"]{flex-direction:row}.w-climb[data-size="2x1"] .stat{flex:0 0 46%}`,
     cases: { most: { total: 14980, since: null, until: null, months: [900, 1100, 1300, 1250, 1400, 1500, 1600, 1130, 1200, 1300, 1100, 1200], peak: { name: 'Mount Everest', metres: 8849 } }, least: { total: 1, since: null, until: null, months: [1], peak: null } },
+  });
+
+  /* ---------- The hottest and coldest days: an ice lolly that didn't make it, and a snowman who's doing fine ---------- */
+  const lolly = (p, x, y, h) => { // x is its middle, y the ground
+    const w = h * .44, top = y - h, low = y - h * .36, g = p.ink(now.mark, 1);
+    g.beginPath(); g.ellipse(x, y - h * .045, h * .36, h * .05, 0, 0, TAU); g.fill(); g.fillRect(x - w * .11, low, w * .22, h * .33);
+    const body = () => { g.beginPath(); g.moveTo(x - w / 2, low); g.lineTo(x - w / 2, top + w / 2); g.arc(x, top + w / 2, w / 2, Math.PI, 0); g.lineTo(x + w / 2, low + h * .1); g.quadraticCurveTo(x + w * .38, low + h * .17, x + w * .27, low + h * .08); g.quadraticCurveTo(x + w * .2, low - h * .02, x + w * .08, low + h * .03); g.quadraticCurveTo(x - w * .02, low + h * .05, x - w * .12, low + h * .15); g.quadraticCurveTo(x - w * .24, low + h * .22, x - w * .32, low + h * .1); g.closePath(); };
+    erase(p); body(); g.fill(); p.ink(now.mark, 1); body(); g.fill(); erase(p); const r = w * .1; for (const k of [-.2, .2]) { g.beginPath(); g.roundRect(x + k * w - r / 2, top + w * .42, r, h * .27, r / 2); g.fill(); }
+    p.ink(now.mark, 1); g.beginPath(); g.ellipse(x - w * .1, low + h * .27, w * .07, h * .035, 0, 0, TAU); g.fill();
+  };
+  const snowman = (p, x, y, h) => {
+    const R = h * .27, r = h * .19, Y = y - R * .96, H = Y - R * .8 - r * .72, g = p.ink(now.mark, 1), line = Math.max(1.8, h * .045); g.lineWidth = line; g.lineCap = g.lineJoin = 'round';
+    for (const s of [-1, 1]) { g.beginPath(); g.moveTo(x + s * R * .8, Y - R * .35); g.lineTo(x + s * R * 1.5, Y - R * 1.0); g.moveTo(x + s * R * 1.24, Y - R * .76); g.lineTo(x + s * R * 1.56, Y - R * .62); g.stroke(); }
+    for (const [cy, q] of [[Y, R], [H, r]]) { erase(p); g.beginPath(); g.arc(x, cy, q, 0, TAU); g.fill(); p.disc(now.mark, x, cy, q, .22); p.ink(now.mark, 1); g.beginPath(); g.arc(x, cy, q - line / 2, 0, TAU); g.stroke(); }
+    const dot = (a, b, q) => { g.beginPath(); g.arc(a, b, q, 0, TAU); g.fill(); }; for (const s of [-1, 1]) dot(x + s * r * .36, H - r * .1, h * .026); dot(x, Y - R * .34, h * .03); dot(x, Y + R * .16, h * .03);
+    g.beginPath(); g.moveTo(x, H + r * .1); g.lineTo(x + r * .95, H + r * .34); g.lineTo(x, H + r * .46); g.fill(); g.fillRect(x - r * 1.15, H - r * 1.02, r * 2.3, h * .055); g.fillRect(x - r * .68, H - r * 1.95, r * 1.36, r);
+  };
+  now.widget({
+    id: 'weather', shows: 'weather', sizes: ['1x1', '2x1'], stain: 5,
+    read: c => { const W = c.totals.weather, ok = q => num(q?.temp) !== null; return ok(W?.hottest) && ok(W?.coldest) ? W : null; },
+    draw(W, c) {
+      const says = q => `${now.deg(q.temp)}°`.replace('-', '\u2212'), told = q => `${says(q)}${str(q.city) ? ' in ' + str(q.city, 60) : ''}${now.isDay(q.date) ? ' on ' + now.niceDay(q.date) : ''}`, one = now.deg(W.hottest.temp) === now.deg(W.coldest.temp);
+      const day = q => { const pic = el('span', 'pic'), e = el('div', 'day', el('p', 'value', el('span', 'big', says(q))), el('p', 'label city', str(q.city, 60))); e.append(pic); return [e, pic]; };
+      const [hot, sun] = day(W.hottest), [cold, ice] = one ? [null, null] : day(W.coldest), box = el('div', `days${one ? ' one' : ''}`, hot, cold), a = el('span', 'sr', `The hottest was ${told(W.hottest)}, and the coldest ${told(W.coldest)}`);
+      c.paint(p => {
+        if (one) { const b = now.boxOf(sun), h = Math.min(b.h, b.w * .5); lolly(p, b.x + b.w - h * 1.55, b.y + b.h, h); return snowman(p, b.x + b.w - h * .46, b.y + b.h, h); }
+        /* Each stands on the floor beside its city, or on the name if that's a long one */
+        for (const [f, e, pic] of [[lolly, hot, sun], [snowman, cold, ice]]) { const b = now.boxOf(pic), r = document.createRange(), name = e.querySelector('.city'); r.selectNodeContents(name); const t = now.boxOf(r), h = Math.min(b.h, b.w * 1.1), on = t.x + t.w > b.x + b.w - h * .9 - 3 ? t.y - 1 : b.y + b.h - (f === lolly && c.w < 2 ? 7 : 2); f(p, b.x + b.w - h * .42, on, Math.min(h, on - b.y - 1)); }
+      });
+      return [el('div', 'stat', el('p', 'label', 'Hot and cold')), a, box];
+    },
+    css: `.w-weather .days{flex:1;min-height:0;display:grid;grid-template-rows:1fr 1fr;gap:6px}.w-weather .day{position:relative;min-width:0;min-height:0;display:flex;flex-direction:column;justify-content:flex-end}.w-weather .value{font-size:32px;margin:0}.w-weather .city{line-height:1.15}.w-weather .pic{position:absolute;inset:0 0 0 40%}
+.tight .w-weather .value{font-size:28px}.tiny .w-weather .value{font-size:25px}.roomy .w-weather .value{font-size:46px}.tiny .w-weather .days{gap:3px}
+.w-weather[data-size="2x1"] .days{grid-template-rows:none;grid-template-columns:1fr 1fr;gap:24px}.w-weather .days.one{display:flex}.w-weather .one .day{flex:1;justify-content:flex-start}.w-weather .one .pic{position:static;flex:1;min-height:0;margin-top:8px}`,
+    cases: { same: { hottest: { temp: 4, city: 'Busan' }, coldest: { temp: 4, city: 'Busan' } }, near: { hottest: { temp: 6, city: 'Busan' }, coldest: { temp: -1, city: 'Busan' } }, long: { hottest: { temp: 47, city: 'San Pedro de Atacama' }, coldest: { temp: -41, city: 'Longyearbyen' } } },
   });
 
   /* ---------- Music: a record. Each month is a band on it, as wide as its hours, from the edge in. The cover of the last song is the label. ---------- */

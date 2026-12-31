@@ -28,10 +28,13 @@ import tabs from './sources/tabs.mjs';
 import climbed from './sources/climbed.mjs';
 import dictated from './sources/dictated.mjs';
 import claude from './sources/claude.mjs';
+import past from './sources/past.mjs';
+import whatsapp from './sources/whatsapp.mjs';
+import emails from './sources/emails.mjs';
 
-export const SOURCES = [location, days, photos, steps, flights, weather, music, films, meetings, writing, code, tabs, climbed, dictated, claude];
+export const SOURCES = [location, days, photos, steps, flights, weather, music, films, meetings, writing, code, tabs, climbed, dictated, claude, past, whatsapp, emails];
 // Newer things this version accepts, so an up-to-date sender never sends them to an older site.
-const TAKES = ['meetings.months', 'photos', 'music.account', 'music.months', 'location.country'];
+const TAKES = ['meetings.months', 'photos', 'music.account', 'music.months', 'location.country', 'whatsapp', 'emails'];
 const MAX_BYTES = 512 * 1024;
 
 /** The time zone the page counts days in: wherever the phone last was, else the last landing. */
@@ -57,13 +60,14 @@ export async function build({ store, now, env, fetch, config }) {
   const states = await readAll(store);
   states.flights = serving(states.flights);
   states.location = towns(states.location);
+  const shows = (...cubes) => !config.cubes || cubes.some(c => config.cubes.includes(c)); // a cube left out of config.json is left out of the public data as well
   const today = localDate(now, homeZone(states, env));
   const firstYear = config.firstYear ?? +today.slice(0, 4);
   const ctx = { now, env, fetch, today, firstYear, states };
   ctx.days = dayMap(states, today);
   ctx.location = await quietly('location', () => location.block(states.location, ctx));
 
-  await Promise.all(SOURCES.filter(s => s.refresh).map(s => quietly(s.key + ' refresh', async () => {
+  await Promise.all(SOURCES.filter(s => s.refresh && (s !== past || shows('weather'))).map(s => quietly(s.key + ' refresh', async () => {
     if (!needs(s, states[s.key], ctx)) return;
     // Works from what's stored at that moment, so new data arriving meanwhile isn't lost.
     await update(store, s.key, async state => {
@@ -76,8 +80,6 @@ export async function build({ store, now, env, fetch, config }) {
   const out = { updatedAt: iso(now) };
   for (const s of SOURCES) if (s.block) out[s.key] = s === location ? ctx.location : await quietly(s.key, () => s.block(states[s.key], ctx));
 
-  // A cube left out of config.json is left out of the public data as well.
-  const shows = (...cubes) => !config.cubes || cubes.some(c => config.cubes.includes(c));
   out.years = await quietly('years', async () => {
     const centre = shows('centre') ? (await import('./centre.mjs')).centre : null; // its tables are big, so only when it's shown
     return yearsBlock(ctx.days, states.flights, today, firstYear, centre);

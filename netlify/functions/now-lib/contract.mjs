@@ -16,6 +16,7 @@ const counts = { week: n, month: n, year: n };
 const numbers = max => v => (Array.isArray(v) ? v.slice(0, max).map(n) : null);
 const tally = { total: n, since: s, until: s, months: numbers(12) };
 const point = { lat: n, lon: n };
+const felt = { temp: n, city: s, countryCode: s, date: s };
 const year = {
   daysElapsed: n, daysInYear: n, daysKnown: n, daysAtSea: n,
   countries: each({ country: s, countryCode: s, days: n, firstDay: s, cities: v => (Array.isArray(v) ? v.map(s) : []) }, 250),
@@ -34,6 +35,8 @@ const year = {
     writing: { ...tally, posts: n },
     code: { ...tally, days: numbers(366) },
     dictated: tally, claude: tally,
+    whatsapp: { sent: n, since: s }, emails: { sent: n, received: n, since: s },
+    weather: { hottest: felt, coldest: felt },
   },
 };
 

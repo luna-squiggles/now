@@ -1353,6 +1353,29 @@
             1562,
             1890
           ]
+        },
+        "whatsapp": {
+          "sent": 9340,
+          "since": null
+        },
+        "emails": {
+          "sent": 412,
+          "received": 3268,
+          "since": null
+        },
+        "weather": {
+          "hottest": {
+            "temp": 34,
+            "city": "New York",
+            "countryCode": "US",
+            "date": "2026-06-24"
+          },
+          "coldest": {
+            "temp": -9,
+            "city": "Seoul",
+            "countryCode": "KR",
+            "date": "2026-12-27"
+          }
         }
       }
     },
@@ -1629,6 +1652,29 @@
             null,
             null
           ]
+        },
+        "whatsapp": {
+          "sent": 286,
+          "since": null
+        },
+        "emails": {
+          "sent": 17,
+          "received": 143,
+          "since": null
+        },
+        "weather": {
+          "hottest": {
+            "temp": 9,
+            "city": "Busan",
+            "countryCode": "KR",
+            "date": "2027-01-08"
+          },
+          "coldest": {
+            "temp": -4,
+            "city": "Busan",
+            "countryCode": "KR",
+            "date": "2027-01-03"
+          }
         }
       }
     }

@@ -37,7 +37,8 @@
 
    c, WHAT draw() AND read() ARE TOLD
      c.year        '2026', the year the page is about. c.current: is it this year? c.live: is this the page about now? Anything only true right now needs c.live
-     c.totals      that year's totals: c.totals.steps, .climbed, .music, .films, .meetings, .writing, .code, .dictated, .claude.
+     c.totals      that year's totals: c.totals.steps, .climbed, .music, .films, .meetings, .writing, .code, .dictated, .claude,
+                   .whatsapp, .emails, .weather.
                    Each is null when nothing was counted. Not every field is always there.
      c.flights     that year's flights: count, distanceKm, hoursInAir, airports, months, longest ... or null
      c.Y           the rest of that year: elapsed, total (days in it), countries [{code, name, days, cities}], days [{date, code, city, ahead}],
