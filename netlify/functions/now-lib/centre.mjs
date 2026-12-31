@@ -1,11 +1,10 @@
 // The centre of a year: the average point on the globe of the cities it was spent in,
 // each counted once for every day there, or for its share of a day spent in several. Built from city positions, never the phone's.
 import airports from './airports.json' with { type: 'json' };
-import cities from './cities.json' with { type: 'json' };
 import places from './places.json' with { type: 'json' };
+import { cities, plain } from './towns.mjs';
 import { countryName } from './util.mjs';
 
-export const plain = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 // A town too small for the table, known only from a flight, is put at its airport.
 // A correction by hand can carry a position of its own (at).
 const position = ({ countryCode, city, airport, at }) => at || (city && (cities[countryCode]?.[plain(city)] ?? airports[airport])) || null;

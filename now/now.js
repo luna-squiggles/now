@@ -222,10 +222,10 @@ const only1 = (i, t) => `rgb(${[0, 1, 2].map(k => k === i ? Math.round(t * 255) 
 class Plate {
   constructor(r, k) { const c = this.c = document.createElement('canvas'), x = this.x = c.getContext('2d'); c.width = Math.max(1, Math.round(r.w * k)); c.height = Math.max(1, Math.round(r.h * k)); x.fillStyle = '#000'; x.fillRect(0, 0, c.width, c.height); x.scale(c.width / r.w, c.height / r.h); x.translate(-r.x, -r.y); x.globalCompositeOperation = 'lighter'; }
   ink(i, t = 1) { this.x.globalCompositeOperation = 'lighter'; this.x.fillStyle = this.x.strokeStyle = only1(i, t); return this.x; }
-  box(i, x, y, w, h, r, t) { const c = this.ink(i, t); c.beginPath(); c.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2)); c.fill(); }
-  disc(i, x, y, r, t) { const c = this.ink(i, t); c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); }
+  box(i, x, y, w, h, r, t) { if (!(w > 0 && h > 0)) return; const c = this.ink(i, t); c.beginPath(); c.roundRect(x, y, w, h, Math.max(0, Math.min(r, w / 2, h / 2))); c.fill(); }
+  disc(i, x, y, r, t) { if (!(r > 0)) return; const c = this.ink(i, t); c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); }
   fade(i, y1, y2, stops, w) { const c = this.ink(i), g = c.createLinearGradient(0, y1, 0, y2); for (const [a, t] of stops) g.addColorStop(a, only1(i, t)); c.fillStyle = g; c.fillRect(0, y1, w, y2 - y1); }
-  bare(x, y, w, h, r) { const c = this.x; c.globalCompositeOperation = 'source-over'; c.fillStyle = '#000'; c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); }
+  bare(x, y, w, h, r) { if (!(w > 0 && h > 0)) return; const c = this.x; c.globalCompositeOperation = 'source-over'; c.fillStyle = '#000'; c.beginPath(); c.roundRect(x, y, w, h, Math.max(0, r)); c.fill(); }
 }
 const wordsClean = () => (ask.get('words') || config.wordsOnGlass) !== 'textured';
 /* Words go down where the browser put them: red under the glass, green small, blue big */
@@ -312,17 +312,17 @@ function context(more = {}) {
     ...more,
   };
 }
-const columnsNow = () => { const w = root.clientWidth; return w < 620 ? 2 : w < 1080 ? 4 : 6; };
+const columnsNow = () => { const w = root.clientWidth; return w < 740 ? 2 : w < 1180 ? 4 : 6; }; // so that a cell is never much under 160px, except on the smallest phones
 /* '2x1' is two cells wide and one high. 'fullx2' is as wide as the grid and two high; '4x1' is for a strip that leaves room beside it */
 const sizeOf = (z, cols) => { const m = /^([1-5]|full)x([1-6])$/.exec(z); if (!m || (m[1] !== 'full' && (+m[2] > 2 || +m[1] > cols))) return null; return [m[1] === 'full' ? cols : +m[1], +m[2]]; };
 const sizesOf = (s, cols) => Array.isArray(s.sizes) ? s.sizes : s.sizes?.[cols] || s.sizes?.[6] || ['1x1', '2x1'];
 /* Only the widgets under "large" in config.json may be 2x2 on the page, which keeps plenty on one screen. A widget with no other size still can. */
 const allowed = (s, cols) => { const z = sizesOf(s, cols), less = z.filter(q => q !== '2x2'); return list(config.large).includes(s.id) || !less.length ? z : less; };
 /* Fit widgets into whole rows with no holes. It fills the first empty cell each time, trying the next few widgets at each of their sizes,
-   and keeps the cheapest way there: widgets near their place in the order, at the sizes they like best, without sprawling. Null if nothing fits exactly. */
+   and keeps the cheapest way there: widgets near their place in the order, at the sizes they like best, without sprawling, most of all where there are six columns, so that plenty fit on a screen. Null if nothing fits exactly. */
 function pack(items, cols, spare = false) {
   const full = (1 << cols) - 1, LOOK = 5, N = items.length;
-  const options = items.map(({ s }) => { const own = allowed(s, cols), wide = own.some(z => /^(full|[3-5])/.test(z)); return [...new Set(spare && !wide ? [...own, '1x1', '2x1'] : own)].filter(z => sizeOf(z, cols)).map(z => [...sizeOf(z, cols), z, (own.includes(z) ? own.indexOf(z) * 1.4 : 9) + (z !== '2x2' && list(config.large).includes(s.id) && own.includes('2x2') ? 7 : 0)]); });
+  const options = items.map(({ s }) => { const own = allowed(s, cols), wide = own.some(z => /^(full|[3-5])/.test(z)); return [...new Set(spare && !wide ? [...own, '1x1', '2x1'] : own)].filter(z => sizeOf(z, cols)).map(z => [...sizeOf(z, cols), z, (own.includes(z) ? own.indexOf(z) * 1.4 : 9) + (z !== '2x2' && list(config.large).includes(s.id) && own.includes('2x2') ? 20 : 0)]); });
   let states = new Map([['0', { a: 0, b: 0, base: 0, mask: 0, row: 0, cost: 0 }]]);
   for (let n = 0; n < N; n++) {
     const next = new Map();
@@ -333,7 +333,7 @@ function pack(items, cols, spare = false) {
         for (const [w, h, size, dear] of options[q.base + j]) {
           const bits = ((1 << w) - 1) << x, whole = w === cols; if (x + w > cols || q.a & bits || (h > 1 && q.b & bits)) continue;
           let a = whole ? 0 : q.a | bits, b = whole ? 0 : h > 1 ? q.b | bits : q.b, row = q.row + (whole ? h : 0), base = q.base, mask = q.mask | 1 << j; while (mask & 1) { mask >>= 1; base++; } while (a === full) { a = b; b = 0; row++; }
-          const cost = q.cost + dear + skipped * 1.6 + w * h * .5 + (q.size === size && w * h > 1 ? .5 : 0), key = `${a},${b},${base},${mask}`, had = next.get(key);
+          const cost = q.cost + dear + skipped * 1.6 + w * h * (cols > 4 ? 2 : 1) + (q.size === size && w * h > 1 ? .5 : 0), key = `${a},${b},${base},${mask}`, had = next.get(key);
           if (!had || had.cost > cost) next.set(key, { a, b, base, mask, row, cost, size, at: [q.row, x], i: q.base + j, was: q });
         }
         skipped++;
@@ -393,10 +393,10 @@ float sd(vec2 q){ float d = 1e4; for (int i = 0; i < 40; i++) { if (float(i) >= 
 vec3 see(vec2 s){ return texture2D(print, clamp(s, vec2(0.), size) / size).rgb; }
 void main(){
   vec2 q = p - box.xy; float d = sd(q); if (d > 1.) discard;
-  vec3 tint = vec3(0.); float sum = 0.; for (int i = 0; i < 40; i++) { if (float(i) >= count) break; if (dye[i].r < 0.) continue; float v = max(one(q, at[i], min(dye[i].a, 4.)), 0.), w = 1. / (.02 + v*v*v); tint += dye[i].rgb * w; sum += w; } tint /= max(sum, 1e-6);
+  vec3 tint = vec3(0.); float sum = 0., slim = 0.; for (int i = 0; i < 40; i++) { if (float(i) >= count) break; if (dye[i].r < 0.) continue; float v = max(one(q, at[i], min(dye[i].a, 4.)), 0.), w = 1. / (.02 + v*v*v); tint += dye[i].rgb * w; slim += min(at[i].z, at[i].w) * w; sum += w; } tint /= max(sum, 1e-6); float bev = min(bevel, slim / max(sum, 1e-6) * .46); // a narrow block has a narrow edge, so that there's still a flat middle to see through
   vec2 g = vec2(sd(q + vec2(.6, 0.)) - sd(q - vec2(.6, 0.)), sd(q + vec2(0., .6)) - sd(q - vec2(0., .6))) / 1.2; float steep = smoothstep(.0, .6, length(g)); vec2 out2 = g / max(length(g), .001);
-  float t = clamp(-d / bevel, 0., 1.), e = (1. - t) * steep, s = min(pow(e, 1.6) * pow(max(1. - pow(e, 2.6), .0006), 1./2.6 - 1.), 14.), rise = pow(max(1. - pow(e, 2.6), 0.), 1./2.6);
-  float ti = atan(s), thick = bevel * (.55 + rise) * much; vec3 x;
+  float t = clamp(-d / bev, 0., 1.), e = (1. - t) * steep, s = min(pow(e, 1.6) * pow(max(1. - pow(e, 2.6), .0006), 1./2.6 - 1.), 14.), rise = pow(max(1. - pow(e, 2.6), 0.), 1./2.6);
+  float ti = atan(s), thick = bev * (.55 + rise) * much; vec3 x;
   float r1 = thick * tan(ti - asin(sin(ti)/1.42)), r2 = thick * tan(ti - asin(sin(ti)/1.52)), r3 = thick * tan(ti - asin(sin(ti)/1.64));
   x.r = see(p - out2*r1).r; x.g = see(p - out2*r2).g; x.b = see(p - out2*r3).b;
   x *= pow(tint, vec3(stain + 1.15*pow(e, 2.2))); x = mix(x, min(paper*1.03, 1.), body * (.35 + .65*smoothstep(.1, .95, q.y / box.w)) * t);
@@ -790,14 +790,14 @@ function fitPlace() {
   const mid = c ? best.floor - best.tall * s : Math.max(top + gapTop, (top + best.floor - best.tall * s) / 2); [...n.children].forEach((e, i) => { const up = x.measureText('x').fontBoundingBoxAscent / 100, dn = x.measureText('x').fontBoundingBoxDescent / 100; e.style.top = Math.max(top + gapTop, mid) + (best.q[0].up + i * best.lead - up) * s + 'px'; e.style.left = parseFloat(cs.paddingLeft) + best.q[i].left * s + 'px'; e.style.lineHeight = up + dn; });
 }
 /* Cells are square, and measured here so that every edge lines up */
-function measure() { for (const g of page.querySelectorAll('.grid')) { const c = columnsNow(), gap = parseFloat(getComputedStyle(g).columnGap) || 0, w = g.parentElement.clientWidth - 2 * parseFloat(getComputedStyle(g.parentElement).paddingLeft); g.style.setProperty('--cell', Math.floor((w - (c - 1) * gap) / c * 64) / 64 + 'px'); } }
+function measure() { for (const g of page.querySelectorAll('.grid')) { const c = columnsNow(), gap = parseFloat(getComputedStyle(g).columnGap) || 0, w = g.parentElement.clientWidth - 2 * parseFloat(getComputedStyle(g.parentElement).paddingLeft); g.style.setProperty('--cell', Math.floor((w - (c - 1) * gap) / c * 64) / 64 + 'px'); const cell = (w - (c - 1) * gap) / c; root.classList.toggle('tight', cell < 170); root.classList.toggle('tiny', cell < 150); } }
 /* Each piece of glass takes the colour used least so far, and never one that a neighbour has */
 function dye(all) {
   const S = inkset.stains, used = S.map(() => 0); let k = 0; all.forEach(g => { const near = all.filter(o => o !== g && o.tint && o.x < g.x + g.w + 40 && o.x + o.w > g.x - 40 && o.y < g.y + g.h + 40 && o.y + o.h > g.y - 40).map(o => o.tint), free = S.map((c, i) => [near.includes(c) ? 1 : 0, S.indexOf(c) === i ? used[i] : 99, (i - k + S.length) % S.length, i]).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]), want = g.el?.stain, i = Number.isInteger(want) && !near.includes(S[want % S.length]) ? want % S.length : free[0][3]; g.tint = S[i]; used[i]++; k = i + 1; });
 }
 const pane = (e, more = {}) => { const b = boxOf(e), m = Math.min(b.w, b.h); return { el: e, ...b, r: W < 620 ? Math.min(26, m / 2) : Math.min(44, m / 2), bevel: Math.min(W < 620 ? 24 : 40, m * .3), body: .5, zoom: .95, ...more }; };
 function layout() {
-  W = root.clientWidth; measure(); for (const e of page.querySelectorAll('.big')) { e.style.fontSize = ''; const k = e.parentElement.clientWidth - 2 * parseFloat(getComputedStyle(e.parentElement).paddingLeft); if (!e.closest('.pic') && e.scrollWidth > k + 1) e.style.fontSize = parseFloat(getComputedStyle(e).fontSize) * k / e.scrollWidth + 'px'; } YEAR.set(); fitPlace(); for (const e of live) e.set(); pin(); H = Math.ceil(page.offsetHeight); glass = [...page.querySelectorAll('.glass')].map(e => pane(e, e.matches('.pill') ? { body: .2, tint: inkset.pill } : e.matches('.tile') ? { body: .34, zoom: 1, r: tileR(), bevel: W < 620 ? 14 : 18 } : {})).map(g => g.el.shape ? joined(g.el, g) : g); for (const e of live) glass.push(...e.glass()); if (inkset.stains) dye(glass.filter(g => !g.lens && !g.draw && !g.el?.matches('.pill'))); if (inkset.body != null) for (const g of glass) if (!g.lens) g.body = inkset.body;
+  W = root.clientWidth; measure(); for (const e of page.querySelectorAll('.big')) { e.style.fontSize = ''; const k = e.parentElement.clientWidth - 2 * parseFloat(getComputedStyle(e.parentElement).paddingLeft); if (!e.closest('.pic') && e.scrollWidth > k + 1) e.style.fontSize = parseFloat(getComputedStyle(e).fontSize) * k / e.scrollWidth + 'px'; } YEAR.set(); fitPlace(); for (const e of live) e.set(); pin(); H = Math.ceil(page.offsetHeight); glass = [...page.querySelectorAll('.glass')].map(e => pane(e, e.matches('.pill') ? { body: .2, tint: inkset.pill } : e.matches('.tile') ? { body: .34, zoom: 1, r: tileR(), bevel: root.classList.contains('tight') ? 11 : W < 620 ? 14 : 18 } : {})).map(g => g.el.shape ? joined(g.el, g) : g); for (const e of live) glass.push(...e.glass()); if (inkset.stains) dye(glass.filter(g => !g.lens && !g.draw && !g.el?.matches('.pill'))); if (inkset.body != null) for (const g of glass) if (!g.lens) g.body = inkset.body;
   glass.push(...YEAR.glass());
 }
 const ALL = () => ({ x: 0, y: 0, w: W, h: H });

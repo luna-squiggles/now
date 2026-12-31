@@ -96,7 +96,7 @@
   }
   /* The top half of one, standing on the bottom of a box */
   function rising(p, b, months, art) { const R = Math.min(b.w / 2, b.h), g = p.x; if (R < 12) return; g.save(); g.beginPath(); g.rect(b.x, b.y, b.w, b.h); g.clip(); record(p, b.x + b.w / 2, b.y + b.h, R, months, art); g.restore(); }
-  const song = c => { const M = c.data.music, title = str(M?.track, 120); return title && now.isDay(String(M.playedAt || '').slice(0, 10)) && M.playedAt.slice(0, 4) === c.year ? { title: title.length > 48 ? title.slice(0, 46).replace(/\s+\S*$/, '') + '…' : title, by: str(M.artist, 60), href: now.safe(M.url, 'music'), art: now.safe(M.artworkUrl, 'art') } : null; };
+  const song = c => { const M = c.data.music, title = str(M?.track, 120); const on = String(M?.playedAt || '').slice(0, 10); return title && (now.isDay(on) ? on.slice(0, 4) === c.year : c.current) ? { title: title.length > 48 ? title.slice(0, 46).replace(/\s+\S*$/, '') + '…' : title, by: str(M.artist, 60), href: now.safe(M.url, 'music'), art: now.safe(M.artworkUrl, 'art') } : null; };
   now.widget({
     id: 'music', shows: 'music', sizes: ['2x1', '2x2', '1x1'], stain: 3,
     read: c => num(c.totals.music?.total) !== null ? { T: c.totals.music, song: song(c), artists: list(c.data.music?.topArtists).map(a => str(a?.name, 80)).filter(Boolean) } : null,
@@ -104,14 +104,14 @@
       const big = c.size === '2x2', months = monthsOf(T).filter(v => v > 0), art = S?.art ? now.photo(S.art) : null, top = c.lately(c.data.music?.hours, T.total)[0] || best(T), pic = el('div', 'disc'), half = c.w < 2 || big || artists.length;
       c.paint(p => { const b = now.boxOf(pic); if (half) return rising(p, b, months, art); const R = Math.min(b.w, b.h) / 2; record(p, b.x + b.w - R, b.y + R, R, months, art); });
       const head = figure(n1(T.total), `${T.total === 1 ? 'hour' : 'hours'} of music ${c.when(T)}`), month = top ? next(top, n1) : null; if (c.w < 2) return [head, pic]; if (big && T.total >= 1000) head.classList.add('long');
-      const last = S ? el('div', 'last-song', el('p', '', 'Last played'), el('p', 'name', now.linked(cut(S.title, big ? (c.phone ? 28 : 36) : c.phone ? 18 : 21), S.href)), S.by ? el('p', '', cut(S.by, c.phone ? 20 : 26)) : null) : null;
-      const names = artists.length ? el('div', '', el('p', '', 'Most played, all time'), el('ol', '', ...artists.slice(0, big ? 4 : 3).map(a => el('li', '', cut(a, big && !c.phone ? 20 : 17))))) : null;
+      const last = S ? el('div', 'last-song', el('p', '', 'Last played'), el('p', 'name', now.linked(cut(S.title, big ? (c.cols < 6 ? 28 : 36) : c.cols < 6 ? 18 : 21), S.href)), S.by ? el('p', '', cut(S.by, c.cols < 6 ? 20 : 26)) : null) : null;
+      const names = artists.length ? el('div', '', el('p', '', 'Most played, all time'), el('ol', '', ...artists.slice(0, big ? 4 : 3).map(a => el('li', '', cut(a, c.cols > 4 ? (big ? 20 : 17) : 14))))) : null;
       return big ? [el('div', 'words', el('div', 'col', head, last || (names ? month : null)), el('div', 'col', names || month, last && names ? month : null)), pic] : [el('div', 'col', head, last || month), el('div', names ? 'col right' : 'col right all', pic, names)];
     },
     css: `.w-music .disc{flex:1;min-height:0;align-self:stretch}.w-music .col{display:flex;flex-direction:column;justify-content:space-between;gap:6px;min-width:0}.w-music .name{font:500 19px/1.2 var(--serif);text-wrap:balance;overflow-wrap:anywhere}
 .w-music[data-size="2x1"]{flex-direction:row;gap:14px}.w-music[data-size="2x1"] .col{flex:1}.w-music[data-size="2x1"] .right{flex:0 0 172px;gap:8px}.w-music li{font:500 17px/1.25 var(--serif);white-space:nowrap}.w-music[data-size="2x1"] .name{white-space:nowrap}
 .w-music[data-size="2x2"]{gap:14px}.w-music[data-size="2x2"] .big{font-size:72px}.w-music[data-size="2x2"] .long .big{font-size:60px}.w-music .words{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.w-music .words .col{gap:14px}.w-music .words li{font-size:19px}
-@media(max-width:619px){.w-music .name{font-size:17px}.w-music li,.w-music .words li{font-size:15px}.w-music[data-size="2x1"]{line-height:1.2;gap:10px}.w-music[data-size="2x1"] .col{gap:3px}.w-music[data-size="2x1"] .right{flex-basis:142px;gap:6px}.w-music[data-size="2x2"] .big{font-size:56px}.w-music[data-size="2x2"] .long .big{font-size:48px}}`,
+@media(max-width:1179px){.w-music .name{font-size:17px}.w-music li,.w-music .words li{font-size:15px}.w-music[data-size="2x1"]{line-height:1.2;gap:10px}.w-music[data-size="2x1"] .col{gap:3px}.w-music[data-size="2x1"] .right{flex-basis:142px;gap:6px}.w-music[data-size="2x2"] .big{font-size:56px}.w-music[data-size="2x2"] .long .big{font-size:48px}}`,
     cases: { most: { T: { total: 2184.6, since: null, until: null, months: [180, 170, 190, 200, 150, 160, 210, 190, 170, 180, 190, 194] }, song: { title: 'An Extremely Long Song Title That Keeps on Going…', by: 'The Longest Invented Orchestra of the North', href: 'https://music.apple.com/' }, artists: ['The Longest Invented Orchestra of the North', 'Made Up Trio', 'Nobody Real', 'Sample Choir'] }, least: { T: { total: 0, since: null, until: null, months: [0] }, song: null, artists: [] } },
   });
 
@@ -126,20 +126,20 @@
     id: 'films', shows: 'films', sizes: ['2x1', '1x1', '1x2'], stain: 5,
     read: c => num(c.totals.films?.total) !== null ? { T: c.totals.films, seen: list(c.data.films?.recent).filter(f => str(f?.title, 200) && String(f.watchedOn || '').slice(0, 4) === c.year).map(f => ({ title: str(f.title, 90), stars: num(f.rating), url: now.safe(f.url, 'film') })) } : null,
     draw({ T, seen }, c) {
-      const rows = c.size === '1x1' ? [] : seen.slice(0, c.size === '2x1' && !c.phone ? 4 : 3), screen = el('div', 'screen', figure(n0(T.total), `${T.total === 1 ? 'film' : 'films'} watched ${c.when(T)}`)), room = el('div', 'room');
+      const rows = c.size === '1x1' ? [] : seen.slice(0, c.size === '2x1' && c.cols > 4 ? 4 : 3), screen = el('div', 'screen', figure(n0(T.total), `${T.total === 1 ? 'film' : 'films'} watched ${c.when(T)}`)), room = el('div', 'room');
       if (rows.length === 1) { const [f] = rows, n = Math.round(Math.min(5, f.stars || 0) * 2) / 2; screen.classList.add('only'); screen.append(el('div', 'seen', el('p', 'name', now.linked(cut(f.title, 44), f.url)), n ? el('p', '', el('span', 'sr', `${n} out of 5 stars`), stars(n)) : null)); }
-      else if (rows.length) screen.append(el('ul', '', ...rows.map(f => { const n = Math.round(Math.min(5, f.stars || 0) * 2) / 2, m = n ? el('span', 'stars', el('span', 'sr', `${n} out of 5 stars`), stars(n)) : null; return el('li', '', el('span', 'title', now.linked(cut(f.title, !c.phone ? 22 : c.h > 1 ? 18 : n > 4 ? 15 : n ? 17 : 23), f.url)), m); })));
+      else if (rows.length) screen.append(el('ul', '', ...rows.map(f => { const n = Math.round(Math.min(5, f.stars || 0) * 2) / 2, m = n ? el('span', 'stars', el('span', 'sr', `${n} out of 5 stars`), stars(n)) : null; return el('li', '', el('span', 'title', now.linked(cut(f.title, c.cols > 4 ? (n > 4 ? 17 : 22) : c.h > 1 ? 18 : n > 4 ? 12 : n ? 17 : 23), f.url)), m); })));
       room.setAttribute('role', 'img'); room.setAttribute('aria-label', `A cinema with ${n0(T.total)} ${T.total === 1 ? 'seat' : 'seats'} taken`);
       c.paint((p, q) => {
-        const e = c.phone ? 14 : 17, b = now.boxOf(screen); p.box(now.mark, q.x + e, q.y + e, q.w - 2 * e, q.h - 2 * e, 12, 1); p.bare(b.x, b.y, b.w, b.h, 8); // clear of the glass's rounded edge, which would smear it
+        const e = c.cols < 6 ? 14 : 17, b = now.boxOf(screen); p.box(now.mark, q.x + e, q.y + e, q.w - 2 * e, q.h - 2 * e, 12, 1); p.bare(b.x, b.y, b.w, b.h, 8); // clear of the glass's rounded edge, which would smear it
         seats(p, now.boxOf(room), T.total);
       });
       return [screen, room];
     },
     css: `.w-films{padding:22px;gap:9px}.w-films .screen{flex:none;padding:7px 8px;display:flex;justify-content:space-between;gap:20px;min-height:58%}.w-films .room{flex:1;min-height:0}.w-films .figure{flex:none}.w-films[data-size="1x1"] .figure{flex:1}
 .w-films ul{min-width:0;flex:0 1 auto;display:flex;flex-direction:column;gap:4px;padding-top:4px}.w-films li{display:flex;justify-content:space-between;align-items:center;gap:12px}.w-films .title,.w-films .stars{white-space:nowrap}
-.w-films .seen{max-width:200px}.w-films .name{font:500 20px/1.15 var(--serif);text-wrap:balance;margin:3px 0 4px;overflow-wrap:anywhere}.w-films[data-size="1x2"] .screen{flex-direction:column}.w-films[data-size="1x2"] li{flex-direction:column;align-items:flex-start;gap:0}
-@media(max-width:619px){.w-films{padding:18px;gap:7px}.w-films .screen{padding:5px 6px;gap:12px}.w-films .name{font-size:18px}.w-films li{gap:8px}.w-films[data-size="2x1"] .figure:not(:last-child){width:104px}}`,
+.w-films .seen{max-width:200px}.w-films .name{font:500 20px/1.15 var(--serif);text-wrap:balance;margin:3px 0 4px;overflow-wrap:anywhere}.w-films[data-size="1x2"] .screen{flex-direction:column}.w-films[data-size="1x2"] .title{white-space:normal}.w-films[data-size="1x2"] li{flex-direction:column;align-items:flex-start;gap:0}
+@media(max-width:1179px){.w-films{padding:18px;gap:7px}.w-films .screen{padding:5px 6px;gap:12px}.w-films .name{font-size:18px}.w-films li{gap:8px}.w-films[data-size="2x1"] .figure:not(:last-child){width:104px}}`,
     cases: { lopsided: { T: { total: 1, since: null, until: null }, seen: [{ title: 'The Slow Ferry to an Invented Island', stars: 2.5 }] }, sixty: { T: { total: 60, since: null, until: null }, seen: [{ title: 'The Extraordinarily Long Title of an Invented Film, Part Two', stars: 5 }, { title: 'Salt Marsh', stars: 4 }, { title: 'Two Tickets to Nowhere', stars: null }, { title: 'A Kiln in Winter', stars: 3.5 }] }, most: { T: { total: 365, since: null, until: null }, seen: [] }, least: { T: { total: 1, since: null, until: null }, seen: [{ title: 'Salt Marsh', stars: 4.5 }] } },
   });
 });

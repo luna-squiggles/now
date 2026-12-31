@@ -6,7 +6,7 @@
      dictated    a mouth, and the words coming out of it
      published   a page of newspaper. Each month's writing is an article, with an initial at its head
      claude      a prompt: an arrow for so many messages, and the cursor waiting for the next one
-     tabs        that many tabs: the one in front, and the rest piled up behind it */
+     tabs        the tab in front, and the rest in rows behind it */
 (window.NOW ||= []).push(now => {
   const { el, num, list, n0, n1, figure, boxOf, LAND, SKY, SUN } = now, TAU = Math.PI * 2;
   const NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -16,6 +16,8 @@
   const byMonth = (m, unit) => m.map((v, i) => v === null ? '' : `${NAMES[i]} ${unit(v)}`).filter(Boolean).join(', ');
   const step = (n, most) => { for (let k = 1; k < 1e15; k *= 10) for (const s of [1, 2, 5]) if (n / (s * k) <= Math.max(1, most)) return s * k; return n || 1; }; // the smallest round number that divides n into few enough
   const late = (a, most, f = n0) => a.length ? el('div', 'late', ...a.slice(0, most).map(([v, l]) => figure(f(v), l, 'next'))) : null;
+  /* For a year that's over, the fullest month in place of this week. Nothing if there's only one month to choose from */
+  const recent = (c, T, b, most) => { const fresh = c.lately(b, T.total), m = months(T.months), some = m.filter(v => v !== null), top = Math.max(...some); return late(fresh.length ? fresh : some.length > 1 && top > 0 ? [[top, `in ${NAMES[m.indexOf(top)]}, the most`]] : [], most); };
   const redder = () => { const at = k => { const h = parseInt(String(now.inks[k]).slice(1), 16); return (h >> 16) - Math.max(h >> 8 & 255, h & 255); }; return at('sun') > at('sky') ? SUN : SKY; };
   /* Two cells wide: words on the left, the picture on the right. Otherwise the picture takes the room under the words */
   const css = id => `.w-${id} .art{flex:1;min-height:0;min-width:0}.w-${id} .late{display:flex;gap:24px}
@@ -65,7 +67,7 @@
           else if (m[k]) put(.9, leaf * 2 * Math.sqrt(m[k] / Math.max(1, ...m)), 0); // an older year has no days, so a leaf for each month
         });
       });
-      return [figure(n0(T.total), `${T.total === 1 ? 'GitHub contribution' : 'GitHub contributions'} ${c.when(T)}`), a, c.size === '1x1' ? null : late(c.lately(c.data.code, T.total), c.h > 1 ? 2 : 1)];
+      return [figure(n0(T.total), `${T.total === 1 ? 'GitHub contribution' : 'GitHub contributions'} ${c.when(T)}`), a, c.size === '1x1' ? null : recent(c, T, c.data.code, c.h > 1 ? 2 : 1)];
     },
     css: css('code') + `.w-code[data-size="2x2"] .late{flex-direction:column;gap:12px}`,
   });
@@ -132,7 +134,7 @@
         for (let k = 0; k < n; k++) { const x = end - tip - (n - k) * pitch; g.beginPath(); g.moveTo(x, y); g.lineTo(x + t, y); g.lineTo(x + t + tip, y + h / 2); g.lineTo(x + t, y + h); g.lineTo(x, y + h); g.lineTo(x + tip, y + h / 2); g.fill(); }
         g.fillRect(end, y, cur, h);
       });
-      return [figure(n0(T.total), `${T.total === 1 ? 'message' : 'messages'} to Claude Code ${c.when(T)}`), a, c.size === '1x1' ? null : late(c.lately(c.data.claude?.messages, T.total), 1)];
+      return [figure(n0(T.total), `${T.total === 1 ? 'message' : 'messages'} to Claude Code ${c.when(T)}`), a, c.size === '1x1' ? null : recent(c, T, c.data.claude?.messages, 1)];
     },
     css: css('claude'),
   });
@@ -143,22 +145,23 @@
     read: c => num(c.data.tabs?.open) === null ? null : c.data.tabs,
     draw(T, c) {
       const n = Math.max(0, Math.round(T.open)), a = art(`${n0(n)} browser ${n === 1 ? 'tab' : 'tabs'}`);
-      c.paint((p, q) => {
-        if (!n) return; const b = boxOf(a), all = Math.min(n, 3000) - 1, i = now.mark, g = p.ink(i, 1), foot = b.y + b.h;
-        const tab = (x, low, w, h) => { const t = Math.min(h * .32, w * .3), f = Math.min(h * .25, w * .1); g.beginPath(); g.moveTo(x, low); g.quadraticCurveTo(x + f, low, x + f, low - f); g.lineTo(x + f, low - h + t); g.quadraticCurveTo(x + f, low - h, x + f + t, low - h); g.lineTo(x + w - f - t, low - h); g.quadraticCurveTo(x + w - f, low - h, x + w - f, low - h + t); g.lineTo(x + w - f, low - f); g.quadraticCurveTo(x + w - f, low, x + w, low); g.fill(); };
+      c.paint(p => {
+        if (!n) return; const b = boxOf(a), g = p.ink(now.mark, 1), foot = b.y + b.h;
+        const tab = (x, low, w, h) => { const t = Math.min(h * .34, w * .2), f = w > 50 ? 5 : .5; g.beginPath(); g.moveTo(x, low); g.quadraticCurveTo(x + f, low, x + f, low - f); g.lineTo(x + f, low - h + t); g.quadraticCurveTo(x + f, low - h, x + f + t, low - h); g.lineTo(x + w - f - t, low - h); g.quadraticCurveTo(x + w - f, low - h, x + w - f, low - h + t); g.lineTo(x + w - f, low - f); g.quadraticCurveTo(x + w - f, low, x + w, low); g.fill(); };
         /* The one in front, on its window, with its cross and the plus for another */
-        const F = all ? Math.max(16, Math.min(36, b.h * .21)) : Math.min(b.h * .5, b.w * .24), bar = F * .4, W = Math.min(F * 3.6, b.w * .74), low = foot - bar, thick = Math.max(2.6, F * .09);
-        g.fillRect(b.x, low - .5, b.w, bar + .5); tab(b.x, low, W, F);
+        const F = Math.max(22, Math.min(34, b.h * (n > 1 ? .26 : .5))), bar = F * .34, W = F * 3.2, low = foot - bar, thick = Math.max(3.6, F * .12);
+        g.fillRect(b.x, low - .5, b.w, bar + .5); tab(b.x + F * .3, low, W, F);
         const lines = (x, y, r, turn) => { g.lineWidth = thick; g.lineCap = 'round'; for (const k of [0, Math.PI / 2]) { const u = Math.cos(turn + k) * r, v = Math.sin(turn + k) * r; g.beginPath(); g.moveTo(x - u, y - v); g.lineTo(x + u, y + v); g.stroke(); } };
-        lines(b.x + W + F * .42, low - F * .48, F * .26, 0); g.globalCompositeOperation = 'source-over'; g.strokeStyle = '#000'; lines(b.x + W - F * .66, low - F * .5, F * .2, Math.PI / 4);
-        /* All the others piled up behind it, as big as they can be and still fit. So they shrink as there get to be more, as they do in a browser */
-        if (!all) return; p.ink(i, 1); const gap = Math.max(1.6, Math.min(4, b.h * .017)), base = low - F - gap, room = base - b.y; let cols = 1; while (cols < all && Math.ceil(all / cols) * b.w / cols * .52 > room) cols++;
-        const w = b.w / cols, h = Math.min(room / Math.ceil(all / cols), w * .62);
-        for (let k = 0; k < all; k++) tab(b.x + k % cols * w, base - Math.floor(k / cols) * h, w - gap * .6, Math.max(h - gap, h * .55));
+        lines(b.x + F * .3 + W + F * .6, low - F * .5, F * .26, 0); g.globalCompositeOperation = 'source-over'; g.strokeStyle = '#000'; lines(b.x + F * .3 + W - F * .6, low - F * .5, F * .2, Math.PI / 4);
+        /* The rest in rows behind it. They shrink as there get to be more, as they do in a browser, but never too small to make out: past that, each stands for a round number */
+        const gap = 6, small = 28, base = low - F - gap - 1, room = base - b.y - 6; if (n < 2 || room < 13) return; p.ink(now.mark, 1);
+        const fits = (w, h) => Math.floor((b.w + gap) / (w + gap)) * Math.floor((room + gap) / (h + gap)), all = Math.max(1, Math.round((n - 1) / step(n - 1, fits(small, 13)))); let w = Math.min(64, b.w); while (w > small && fits(w, Math.max(13, w * .42)) < all) w -= .5;
+        const cols = Math.floor((b.w + gap) / (w + gap)), h = Math.max(13, w * .42); w = (b.w + gap) / cols - gap;
+        for (let k = 0; k < all; k++) tab(b.x + k % cols * (w + gap), base - Math.floor(k / cols) * (h + gap), w, h);
       });
       return [figure(n0(n), `${n === 1 ? 'tab' : 'tabs'} open ${now.old(now.dayOf(T.updatedAt)) ? `on ${now.niceDay(T.updatedAt)}` : 'right now'}`), a];
     },
-    css: css('tabs'),
+    css: '.w-tabs .art{flex:1;min-height:0;min-width:0}',
     cases: { one: { open: 1, updatedAt: now.today() }, some: { open: 90, updatedAt: now.today() }, most: { open: 640, updatedAt: now.today() } },
   });
 });

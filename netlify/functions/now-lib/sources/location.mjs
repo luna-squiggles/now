@@ -1,5 +1,6 @@
 // Where you are: the places in each day, city and country only. Anything finer is refused.
 import { DAY, addDays, code, countryName, instant, localDate, object, past, text, zone } from '../util.mjs';
+import { town } from '../towns.mjs';
 
 export default {
   key: 'location',
@@ -8,7 +9,7 @@ export default {
     const p = object(payload, { city: text(80), countryCode: code, timezone: zone, at: instant }, 'location');
     const at = past(p.at, now, 'location.at', 40 * DAY); // a phone that was offline can catch up
     const day = localDate(at, p.timezone);
-    const here = { countryCode: p.countryCode, city: p.city, timezone: p.timezone }, old = state?.days[day];
+    const here = { countryCode: p.countryCode, city: town(p.countryCode, p.city) || p.city.split(',')[0].trim(), timezone: p.timezone }, old = state?.days[day];
     const same = x => x.city === here.city && x.countryCode === here.countryCode;
     const places = old ? old.places ?? [{ countryCode: old.countryCode, city: old.city, timezone: old.timezone, from: old.at, to: old.at }] : [];
     const seen = places.find(same);

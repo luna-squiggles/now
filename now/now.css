@@ -71,12 +71,16 @@ section{padding-inline:var(--edge)}
 @media(max-height:780px) and (min-width:1080px){.first .cubes{--tall:min(43svh,(100vw - 2*var(--edge) - 3*var(--gap))/4*1.1)}.first .cube .big{font-size:60px}.first .song .big{font-size:28px}.first .long .big{font-size:22px}}
 @media(max-width:1079px){:root{--edge:32px;--gap:18px;--pad:22px;--round:36px}.big{font-size:60px}.year,.numbers{padding-top:84px}.numbers+.map{padding-top:70px}.credits{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:1079px) and (orientation:portrait){.first h1,.now{grid-column:1/-1}.first{display:flex;flex-direction:column}.first .cubes{margin-top:auto;align-self:stretch}.now{margin-top:10px}.first .cubes{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:1.5fr auto 1fr auto;--tall:min(56svh,720px)}.first .cubes[data-n="1"],.first .cubes[data-n="2"]{grid-template-rows:1fr auto;--tall:min(22svh,300px)}.first .cubes[data-n="3"] .cube:last-child{grid-column:1/-1}.first .cubes[data-n="1"]{grid-template-columns:1fr}}
-@media(min-width:1080px) and (max-width:1279px){.tile{padding:16px}.tile .big{font-size:40px}}
+@media(min-width:1180px) and (max-width:1279px){.tile{padding:16px}.tile .big{font-size:40px}}
 @media(max-width:619px){:root{--edge:16px;--gap:12px;--pad:16px;--round:26px}body{font-size:16px}h1,h2,h3{font-size:24px}.first{padding-block:18px 16px;min-height:0}.now{margin-top:6px}.big{font-size:44px}.cube{row-gap:2px}.yr{display:none}.song .big{font-size:22px}.long .big{font-size:17px}.here .lines p:nth-child(2),.left .lines p:nth-child(2),.plane .lines p:nth-child(2){display:none}
 .first .cubes{--tall:min(49svh,100vw + 6px);grid-template-rows:1.3fr auto 1fr auto}.first .cubes[data-n="1"],.first .cubes[data-n="2"]{grid-template-rows:1fr auto;--tall:min(24svh,(100vw - 44px)/2)}.year,.numbers{padding-top:64px}.numbers+.map{padding-top:54px}.numbers .top{margin-bottom:18px}.top{display:block}.year h2{font-size:min(24px,6.15vw)}.pill{font-size:18px;line-height:44px;padding:0 13px}.switch{gap:4px;margin:10px 0 0 -13px}
 #sheet{border-radius:0 0 34px 34px}#end{padding-block:56px 22px;gap:18px}#end h2{font-size:22px}.credits{grid-template-columns:1fr;gap:0}.credits div{display:flex;gap:0 14px;align-items:baseline;line-height:30px}.credits dt{flex:0 0 112px;font-size:17px;line-height:30px;margin:0}.credits a{padding:0}.last{gap:0 18px}
 .chartmap{height:min(100vw,66svh)}.map.empty .chartmap{height:56vw}.tag{font-size:15px;line-height:18px}
 .numbers{--snug:10px}.map+.numbers{padding-top:26px}.tile{border-radius:20px;padding:16px}.tile .big{font-size:38px}.tile .next{font-size:23px}}
+/* Cells under 170px */
+.tight .tile:not(.land){font-size:14px;line-height:1.2}.tight .tile:not(.land,.w-films){padding:16px}.tight .tile .big{font-size:36px}.tight .tile .next{font-size:21px}
+.tight .tile.land{padding:16px;font-size:14px}.tight .land .at{margin-top:2px;line-height:1.15}
+.tiny .tile:not(.land){font-size:13px;line-height:1.15}.tiny .tile:not(.land,.w-films){padding:13px}.tiny .tile .big{font-size:30px}.tiny .tile .next{font-size:18px}.tiny .figure{gap:1px}.tiny .w-music[data-size="2x1"] .right{flex-basis:112px}.tiny .w-music[data-size="2x1"] li{font-size:14px}
 /* Asked for less motion: the foot is simply the end of the page */
 @media(prefers-reduced-motion:reduce){#end{position:relative;bottom:auto}}
 @media(forced-colors:active){#page,#end{color:CanvasText!important}#print{display:none}}

@@ -26,8 +26,8 @@
 
    SIZES. '2x1' is two cells wide and one high. 1x1, 2x1, 1x2, 2x2, and 'fullx1' to 'fullx6', as wide as the grid.
    (And '3x1' to '5x2', only for a strip that leaves room for others beside it.)
-   Cells are square. The grid has 6 columns from 1080px, 4 from 620px and 2 on phones. A cell is about 215px at 1440, 188 at 1280,
-   155 at its smallest on 6 columns, 165 at 768, 174 at 390 and 139 at 320.
+   Cells are square. The grid has 6 columns from 1180px, 4 from 740px and 2 on phones. A cell is about 215px at 1440, 188 at 1280,
+   171 at its smallest on 6 columns, 165 at 768, 174 at 390 and 139 at 320. Under 170 the page sets .tight on <html> and words get smaller.
    Sizes can differ by columns: { 6: ['fullx2'], 4: ['fullx2'], 2: ['fullx3'] }.
    The page picks the size, to leave no holes whichever widgets are missing. The more sizes you allow, the more often it can use your
    favourite. In a corner it may use 1x1 or 2x1 even if you left them out, so draw() must cope with both. (Never for a full-width one.)
@@ -110,7 +110,7 @@
         const g = p.ink(now.mark, 1); legs.forEach((d, i) => plane(g, left + lane * (i + .5), base - low - (base - top - low) * d / far, s));
       });
       const late = num(F.minutesLate);
-      return [words, c.w > 1 && late ? figure(n0(late), `${late === 1 ? 'minute' : 'minutes'} late in all`, 'next') : null, L && num(L.distanceKm) ? picture(`The longest was ${str(L.fromCity, 40)} to ${str(L.toCity, 40)}, ${dist(L.distanceKm)}`) : null];
+      return [words, c.w > 1 && late ? figure(n0(late), `${late === 1 ? 'minute' : 'minutes'} late`, 'next') : null, L && num(L.distanceKm) ? picture(`The longest was ${str(L.fromCity, 40)} to ${str(L.toCity, 40)}, ${dist(L.distanceKm)}`) : null];
     },
     css: `.w-flights[data-size="2x1"] .figure{max-width:36%}`,
   });
@@ -121,7 +121,7 @@
     read: c => num(c.flights?.distanceKm) ? c.flights : null,
     draw(F, c) {
       const [n, unit] = split(dist(F.distanceKm)), turns = F.distanceKm / EARTH, once = turns >= .95, words = figure(n, `${unit} flown ${c.when(F)}`);
-      c.paint((p, q) => {
+      c.paint((p, q) => { const turns = Math.min(40, F.distanceKm / EARTH); // more loops than that wouldn't show
         const tall = c.h > 1, wide = c.w > 1, pad = c.phone ? 16 : 20;
         const R = tall ? q.w * .275 : wide ? q.h * .31 : Math.min(q.w * .25, (q.y + q.h - pad - under(words, 8)) * .46), cx = tall ? q.x + q.w / 2 : wide ? q.x + q.w - pad - R * 1.52 : q.x + q.w / 2, cy = tall ? q.y + q.h * .625 : wide ? q.y + q.h / 2 : q.y + q.h - pad - R;
         const tilt = -.36, out = R * 1.42, squash = .27, w = Math.max(2.5, Math.min(R * .075, R * .9 / turns)), step = Math.min(R * .3, R * 1.5 / Math.max(1, turns)), steps = Math.max(24, Math.ceil(turns * 90));
@@ -150,7 +150,7 @@
     id: 'hours', shows: 'flights', sizes: ['1x1', '2x1'], stain: 5,
     read: c => num(c.flights?.hoursInAir) ? c.flights : null,
     draw(F, c) {
-      const days = F.hoursInAir / 24, n = Math.max(1, Math.ceil(days - .001)), hours = Math.round(F.hoursInAir), words = figure(n0(hours), `${hours === 1 ? 'hour' : 'hours'} in the air ${c.when(F)}`);
+      const days = F.hoursInAir / 24, n = Math.min(60, Math.max(1, Math.ceil(days - .001))), hours = Math.round(F.hoursInAir), words = figure(n0(hours), `${hours === 1 ? 'hour' : 'hours'} in the air ${c.when(F)}`);
       c.paint((p, q) => {
         const pad = c.phone ? 16 : 20, wide = c.w > 1, X = wide ? q.x + q.w * .42 : q.x + pad, Y = wide ? q.y + pad : under(words), W = q.x + q.w - pad - X, H = q.y + q.h - pad - Y; let best = null;
         for (let cols = 1; cols <= n; cols++) { const rows = Math.ceil(n / cols), h = Math.min((H + 7) / rows - 7, ((W + 7) / cols - 7) / .7); if (!best || h > best.h) best = { cols, h }; }

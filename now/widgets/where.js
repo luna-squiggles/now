@@ -11,11 +11,11 @@
   const at = s => Date.parse(s.slice(0, 10) + 'T00:00:00Z'), day = t => new Date(t).toISOString().slice(0, 10);
 
   /* ---------- Reading ---------- */
-  /* Days at sea have a place and no country code. The same country twice in a row, with no gap, is one stay */
+  /* Days at sea have a place and no country code. Two in the same country that touch or share a date are one stay, unless there's somewhere else in between: a day trip out and back makes two */
   function stays(Y) {
     if (!Y?.elapsed) return []; const first = at(Y.days[0].date), last = at(Y.days[Y.elapsed - 1].date), out = [];
     const all = list(Y.timeline).filter(t => isDay(t.from) && isDay(t.to)).map(t => ({ code: /^[A-Z]{2}$/.test(t.countryCode) ? t.countryCode : !t.countryCode && str(t.city, 60) ? SEA : null, city: t.countryCode ? str(t.city, 60) : '', a: max(first, at(t.from)), z: min(last, at(t.to)) })).filter(t => t.code && t.z >= t.a).sort((p, q) => p.a - q.a || p.z - q.z);
-    for (const t of all) { const l = out.at(-1), n = (t.z - t.a) / DAY + 1; if (l && l.code === t.code && t.a <= l.z + DAY) l.z = max(l.z, t.z); else out.push(t); const s = out.at(-1); s.n = (s.z - s.a) / DAY + 1; (s.cities ||= new Map()).set(t.city, (s.cities.get(t.city) || 0) + n); }
+    for (const t of all) { const i = out.findLastIndex(s => s.code === t.code), l = out[i], n = (t.z - t.a) / DAY + 1, one = l && t.a <= l.z + DAY && out.slice(i + 1).every(s => s.z < l.z); if (one) l.z = max(l.z, t.z); else out.push(t); const s = one ? l : t; s.n = (s.z - s.a) / DAY + 1; (s.cities ||= new Map()).set(t.city, (s.cities.get(t.city) || 0) + n); }
     return out;
   }
   const order = () => { const seen = new Map(), add = c => { if (c !== SEA && !seen.has(c)) seen.set(c, seen.size); }; for (const Y of Object.values(now.years)) { stays(Y).forEach(s => add(s.code)); Y.countries.forEach(c => add(c.code)); } return seen; };
@@ -31,7 +31,7 @@
   const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255), hex = c => '#' + c.map(v => round(max(0, min(1, v)) * 255).toString(16).padStart(2, '0')).join(''), mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), white = [1, 1, 1];
   const lum = c => c.map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((s, v, i) => s + v * [.2126, .7152, .0722][i], 0), clear = c => (lum(c) + .05) / (lum(rgb(now.inks.ink)) + .05);
   const pale = c => { while (clear(c) < 6) c = mix(c, white, .06); return c; }, kept = new Map(), MOST = 18; // words have to read on every one of them
-  /* As far from each other as they'll go: the palette's own first, then always the one least like those already in use. Worked out once.
+  /* As far from each other as they'll go: the palette's own first, with "more" from config.json, then always the one least like those already in use. Worked out once.
      In print, two inks only go over each other if words would still read on them, unless there are too few inks to manage without */
   function colours() {
     const K = now.inks, key = K.name + printed(); if (kept.has(key)) return kept.get(key); const P = rgb(K.paper), I = [K.sky, K.sun, K.land].map(rgb), out = []; let own = [], pool = [];
@@ -40,7 +40,7 @@
       for (const a of T) for (const b of T) for (const c of K.land === K.sky ? [0] : T) pool.push(laid([a, b, c])); pool = pool.filter(q => used(q) && used(q) < 3 && clear(q.c) >= 5.5);
       const clean = pool.filter(q => used(q) < 2 || clear(laid(q.ink.map(t => t ? 1 : 0)).c) >= 4.5); if (clean.length >= MOST) pool = clean; own = [...pool].sort((a, b) => pure(a) - pure(b)).slice(0, 1);
     } else {
-      own = [...new Set(K.stains || [])].map(rgb); if (!own.length) own = [mix(I[1], white, .3), mix(I[0], white, .5)]; const base = own.length > 2 ? own : I.slice(0, 2); own = own.map(c => ({ c: pale(c) }));
+      own = [...new Set([...(K.stains || []), ...(K.more || [])])].map(rgb); if (!own.length) own = [mix(I[1], white, .3), mix(I[0], white, .5)]; const base = own.length > 2 ? own : I.slice(0, 2); own = own.map(c => ({ c: pale(c) }));
       base.forEach((a, i) => { for (const t of [.2, .4, .6, .75]) pool.push({ c: pale(mix(a, white, t)) }); for (const b of base.slice(0, i)) for (const t of [0, .35, .6]) pool.push({ c: pale(mix(mix(a, b, .5), white, t)) }); });
     }
     const far = (a, b) => hypot(...a.map((v, i) => (v - b[i]) * [.8, 1, .6][i])), others = [P, rgb(plain())]; out.push(...own); pool = pool.filter(q => !own.includes(q));
@@ -83,20 +83,25 @@
     }
     /* One mark for each day, the same size in every block, as large as the tightest one allows */
     let p = cell * .55; const fits = () => all.every(b => { const w = b.w - 2 * b.edge - b.words, h = cell - 2 * b.edge - (alone ? 0 : b.top + b.foot); b.cols = floor((w + p * .3) / p); b.down = floor((h + p * .3) / p); return b.cols * b.down >= b.n; }); while (p > 3 && !fits()) p -= .25;
-    for (const b of all) { b.p = p; if (alone) while (b.down > 1 && ceil(b.n / (b.down - 1)) <= b.cols) b.down--; }
+    for (const b of all) {
+      /* A long stay's are a little larger, and spaced to reach the far side */
+      const w = b.w - 2 * b.edge - b.words, h = cell - 2 * b.edge - (alone ? 0 : b.top + b.foot); let q = p; while (!alone && q < p * 1.3 && floor((w + (q + .25) * .3) / (q + .25)) * floor((h + (q + .25) * .3) / (q + .25)) >= b.n) q += .25;
+      if (b.n > 9) { b.cols = floor((w + q * .3) / q); b.down = floor((h + q * .3) / q); } else q = p; b.p = q; if (alone) while (b.down > 1 && ceil(b.n / (b.down - 1)) <= b.cols) b.down--;
+      const n = ceil(b.n / b.down); b.across = !alone && n > 2 ? max(q, min(q * 1.5, (w - q * .68) / (n - 1))) : q;
+    }
   }
-  const mark = (p, g, x, y, q) => g.code === SEA ? p.box(now.mark, x, y + q * .3, q, q * .4, q * .2, 1) : p.box(now.mark, x, y, q, q, q * .3, 1); // days at sea lie flat
+  const mark = (p, x, y, q) => p.box(now.mark, x, y, q, q, q * .3, 1);
   function paint(p, o, rows, alone) {
     for (const r of rows) r.blocks.forEach((b, i) => {
       if (printed()) { const l = r.blocks[i - 1], n = r.blocks[i + 1], j = r.joins[0]; (b.g.nth < 0 ? [[now.mark, .14]] : nthOf(b.g.nth).ink.map((t, k) => [k, t])).forEach(([k, t]) => { if (!t) return; const x = p.ink(k, t); x.beginPath(); x.roundRect(o.x + b.x, o.y + b.y, b.w, b.h, b.r); if (j) { const f = l ? (l.x + l.w + b.x) / 2 : min(j.x, b.x + b.w / 2), z = n ? (b.x + b.w + n.x) / 2 : max(j.x + j.w, b.x + b.w / 2); x.rect(o.x + f, o.y + j.y, z - f, j.h); } x.fill(); }); }
-      const s = b.p, q = s * .68, wide = ceil(b.n / b.down) * s - s * .32, tall = min(b.n, b.down) * s - s * .32, X = o.x + b.x + (alone ? b.edge + b.words : b.w - 2 * b.edge < s * 2 ? (b.w - wide) / 2 : b.edge), Y = o.y + b.y + (alone ? (b.h - tall) / 2 : b.h - b.edge - b.foot - tall);
-      for (let d = 0; d < b.n; d++) mark(p, b.g, X + floor(d / b.down) * s, Y + (d % b.down) * s, q);
+      const s = b.p, q = s * .68, wide = (ceil(b.n / b.down) - 1) * b.across + q, tall = min(b.n, b.down) * s - s * .32, X = o.x + b.x + (alone ? b.edge + b.words : b.w - 2 * b.edge < s * 2 ? (b.w - wide) / 2 : b.edge), Y = o.y + b.y + (alone ? (b.h - tall) / 2 : b.h - b.edge - b.foot - tall);
+      for (let d = 0; d < b.n; d++) mark(p, X + floor(d / b.down) * b.across, Y + (d % b.down) * s, q);
     });
   }
   const css = `.w-where .in{position:absolute;white-space:nowrap;line-height:1.25}.w-where .in b{display:block;font:500 22px/1.1 var(--serif);margin-bottom:3px}.w-where .in b span,.w-where .in>span{display:block}
 .days{display:flex;align-items:baseline;gap:6px;white-space:nowrap;line-height:1}.days .n{font:500 var(--n,56px)/.86 var(--serif);font-variant-numeric:lining-nums}.days .u{font-size:17px}
 .tile.land{display:grid;grid-template:auto auto minmax(0,1fr)/minmax(0,1fr);gap:0}.land h3{font-size:var(--name,22px);line-height:1.08;margin-top:7px;text-wrap:balance}.land .at{margin-top:4px;text-wrap:balance}.land .mini{align-self:end;height:var(--mini,34px)}
-.tile.land[data-size="2x1"]{grid-template:auto minmax(0,1fr)/repeat(2,minmax(0,1fr));column-gap:calc(var(--snug,14px) + 40px)}.land[data-size="2x1"] .mini{grid-column:1/-1}.land[data-size="2x1"] h3{margin-top:0}`;
+.tile.land[data-size="2x1"]{grid-template:auto minmax(0,1fr)/minmax(0,1fr) minmax(0,1fr);column-gap:24px}.land[data-size="2x1"]>div:not(.mini){align-self:end}.land[data-size="2x1"] .mini{grid-area:1/2/3/3;height:auto;align-self:stretch}`;
 
   now.widgets(c => {
     const v = read(c.Y); if (!v) return []; const few = v.alone ? 0 : v.places.length, full = cols => [`fullx${rowsFor(v.stays, cols)}`];
@@ -124,8 +129,8 @@
         });
         /* Set as large as the cell allows, and if the towns don't fit it says fewer of them */
         function fit(cell) {
-          const set = (k, v) => line.parentElement.style.setProperty(k, v + 'px'), big = cell * (two ? .4 : small() ? .29 : .32), tall = two ? [.3, .22] : [.22, .16]; set('--n', big); set('--name', two ? min(30, cell * .15) : max(17, min(24, cell * .102))); for (let n = big; line.scrollWidth > line.clientWidth && n > 20; n -= 2) set('--n', n);
-          const C = g.cities, n = C.length, free = () => mini.getBoundingClientRect().top - words.getBoundingClientRect().bottom >= 6 && words.scrollWidth <= words.clientWidth + 1, tries = () => tall.some(k => { set('--mini', cell * k); return free(); });
+          const set = (k, v) => line.parentElement.style.setProperty(k, v + 'px'), big = cell * (two ? .4 : small() ? .29 : .32), tall = two ? [.3, .22] : [.22, .16, .115]; set('--n', big); set('--name', two ? min(27, cell * .13) : max(17, min(24, cell * .102))); for (let n = big; line.scrollWidth > line.clientWidth && n > 20; n -= 2) set('--n', n);
+          const C = g.cities, n = C.length, free = () => (two ? words.getBoundingClientRect().top - line.getBoundingClientRect().bottom : mini.getBoundingClientRect().top - words.getBoundingClientRect().bottom) >= 6 && words.scrollWidth <= words.clientWidth + 1, tries = () => tall.some(k => { set('--mini', cell * k); return free(); });
           if (at) { at.hidden = false; for (const t of [and(C), n > 2 ? `${C[0]} and ${n - 1} more` : '', n > 1 ? `${n} cities` : '', C[0]].filter(Boolean)) { at.textContent = t; if (tries()) return; } at.hidden = true; } tries();
         }
         return [line, words, mini];

@@ -10,6 +10,7 @@
 // Everything else stays unknown.
 import airports from './airports.json' with { type: 'json' };
 import { monthsOf } from './daily.mjs';
+import { plain, town } from './towns.mjs';
 import { MINUTE, addDays, countryName, dayNumber, daysInYear, localDate } from './util.mjs';
 
 const SEA = 'XZ'; // a day at sea is known, but belongs to no country
@@ -67,10 +68,13 @@ export function dayMap({ location, flights, photos, days: hand }, today) {
   // Photos add places no flight could show. Where the phone has its own record of a day, a photo from
   // another country only counts if you were there around then: otherwise it's probably someone else's.
   const near = (d, code) => [-1, 0, 1].some(n => known[addDays(d, n)]?.some(e => e.countryCode === code));
+  // One spelling for each town: the one a flight or a range by hand already uses.
+  const spelt = new Map([...ends, ...(hand?.ranges ?? [])].filter(p => p.city).map(p => [`${p.countryCode}|${plain(p.city)}`, p.city]));
+  const named = p => { const city = town(p.countryCode, p.city); return { ...p, city: spelt.get(`${p.countryCode}|${plain(city)}`) ?? city }; };
   const pictured = {};
   for (const [d, places] of Object.entries(photos?.days ?? {})) {
     const own = places.filter(p => !known[d]?.some(e => e.source === 'phone') || near(d, p.countryCode));
-    if (own.length) pictured[d] = own.map(p => ({ ...p, source: 'photos' }));
+    if (own.length) pictured[d] = own.map(p => ({ ...named(p), source: 'photos' }));
   }
   // A day or two between photos in one country was spent there, whatever the flights either side suggest.
   const dates = Object.keys(pictured).sort();
