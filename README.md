@@ -1,44 +1,55 @@
 # now
 
-Code for my [now page](https://now.lunamustfa.com).
+Source code for [now.lunamustfa.com](https://now.lunamustfa.com), a self-updating web page that reports a person's current location and a statistical summary of their year. Measures include travel, steps, music, films, meetings and writing. Each finished year is retained on its own page.
 
-## Run it
+## Architecture
 
-Needs Node 22.13 or later. This uses made-up data:
+The system has three parts.
+
+1. **Collectors.** An [iPhone app](docs/sources.md#iphone) sends location, steps, floors climbed and music. A [Mac helper](docs/sources.md#mac) sends flights, meeting totals, dictation counts and Claude Code message counts every half hour. Both authenticate with a shared token.
+2. **Server.** Netlify functions validate and store incoming data, and retrieve weather, films, writing and GitHub contributions from external services. Each source is optional and is implemented as a separate module in `netlify/functions/now-lib/sources`.
+3. **Page.** A static page in `now/` displays the public data. Sources that are not connected are omitted.
+
+## Privacy
+
+Public data is restricted to the fields listed in `netlify/functions/now-lib/contract.mjs`. Location is reported no more precisely than town and country. Flights are shown after landing unless configured otherwise. Most other sources are published as totals; recent songs and films are shown by title. Further detail is given in [docs/sources.md](docs/sources.md#whats-public).
+
+## Local preview
+
+Node 22.13 or later is required. The following commands run the page with fictional data:
 
     npm ci
     npm run now -- --sample
 
-Open http://localhost:8787. A finished year has its own page, at http://localhost:8787/?sample&year=2026.
+The page is served at `http://localhost:8787`. A finished year can be viewed at `http://localhost:8787/?sample&year=2026`.
 
-## Set it up
+## Deployment
 
-1. In `now/config.json`, change `name`, `title`, `description` and `homeUrl`. Set `firstYear` to the first year you want to show. Take anything you don't want out of `cubes`, which also takes it out of the public data.
-2. Change the title and description in `now/index.html` to match. The page asks search engines not to list it. Remove the `robots` line if you want it listed.
-3. Put it on Netlify:
+1. In `now/config.json`, set `name`, `title`, `description`, `homeUrl` and `firstYear`. Entries removed from `cubes` are also removed from the public data.
+2. Update the title and description in `now/index.html`. The page asks search engines not to index it; remove the `robots` line to permit indexing.
+3. Create a Netlify site:
 
        npx netlify-cli login
        npx netlify-cli sites:create
 
-4. Make a token, and keep it somewhere safe. Your phone and Mac need it to send data.
+4. Generate the token used by the collectors and store a copy securely:
 
        openssl rand -hex 32
-       npx netlify-cli env:set NOW_INGEST_TOKEN <the token>
+       npx netlify-cli env:set NOW_INGEST_TOKEN <token>
 
-5. Set the sources that need only a name or an address. Leave out any you don't use.
+5. Configure any of the following sources that are required:
 
-       npx netlify-cli env:set GITHUB_USERNAME <your username>
-       npx netlify-cli env:set LETTERBOXD_USERNAME <your username>
-       npx netlify-cli env:set WRITING_FEED <your blog's RSS address>
+       npx netlify-cli env:set GITHUB_USERNAME <username>
+       npx netlify-cli env:set LETTERBOXD_USERNAME <username>
+       npx netlify-cli env:set WRITING_FEED <RSS address>
 
-6. Deploy it. The page stays empty until something sends data.
+6. Deploy the site. The page remains empty until data is received.
 
        npx netlify-cli deploy --prod
 
-7. For your place, steps, floors climbed and music, put the [iPhone app](docs/sources.md#iphone) on your phone.
-8. For flights, meetings, dictation and Claude Code, install the [Mac helper](docs/sources.md#mac).
+7. Install the [iPhone app](docs/sources.md#iphone) and the [Mac helper](docs/sources.md#mac) as required.
 
-More detail in [docs/sources.md](docs/sources.md).
+Configuration of each source is documented in [docs/sources.md](docs/sources.md).
 
 ## Tests
 
@@ -46,6 +57,16 @@ More detail in [docs/sources.md](docs/sources.md).
 
 ## Licence
 
-The code is under the [MIT licence](LICENSE). The font and data in the repo keep their [own licences](now/assets/licences/LICENCES.txt).
+The code is released under the [MIT licence](LICENSE). The bundled typeface and datasets retain their [original licences](now/assets/licences/LICENCES.txt).
 
-Data: towns from [GeoNames](https://www.geonames.org) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), cut down), map from [Natural Earth](https://www.naturalearthdata.com), airports from [OurAirports](https://ourairports.com/data/), mountains from [Wikidata](https://www.wikidata.org), weather from [Open-Meteo](https://open-meteo.com) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Type: [Familjen Grotesk](https://fonts.google.com/specimen/Familjen+Grotesk).
+## Data sources
+
+| Data | Source |
+|---|---|
+| Towns (reduced dataset) | [GeoNames](https://www.geonames.org), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Map | [Natural Earth](https://www.naturalearthdata.com) |
+| Airports | [OurAirports](https://ourairports.com/data/) |
+| Mountains | [Wikidata](https://www.wikidata.org) |
+| Weather | [Open-Meteo](https://open-meteo.com), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+
+The typeface is [Familjen Grotesk](https://fonts.google.com/specimen/Familjen+Grotesk).
