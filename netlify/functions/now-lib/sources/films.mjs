@@ -1,5 +1,6 @@
 // Films from a Letterboxd member's public RSS feed. Films stay stored once seen, so
 // the year's count doesn't fall as old entries drop off the end of the feed.
+import { yearOf } from '../daily.mjs';
 import { decode, readFeed } from '../rss.mjs';
 import { HOUR, date, grab, list, maybe, number, object, text } from '../util.mjs';
 
@@ -34,6 +35,8 @@ export function merge(stored, feed) {
 
 const username = env => (/^\w{1,40}$/.test(env.LETTERBOXD_USERNAME ?? '') ? env.LETTERBOXD_USERNAME : null);
 
+const known = (state, env) => [...(username(env) && state?.user === username(env) ? state.films : []), ...(state?.hand ?? [])];
+
 export default {
   key: 'films',
   version: 1,
@@ -53,8 +56,16 @@ export default {
     return { ...state, user, triedAt: ctx.now, okAt: good ? ctx.now : state?.okAt ?? null, films: good ? merge(old, readFilms(xml)) : old };
   },
 
+  // Counting began with the first film logged, or the first one watched if it was added later.
+  year(state, year, { env, today }) {
+    const mine = known(state, env), days = {};
+    for (const f of mine) days[f.watchedOn] = (days[f.watchedOn] ?? 0) + 1;
+    const since = mine.flatMap(f => [f.watchedOn, ...(f.posted ? [new Date(f.posted).toISOString().slice(0, 10)] : [])]).sort()[0];
+    return since ? yearOf(days, { year, today, since: state.hand?.length ? since.slice(0, 4) + '-01-01' : since }) : null;
+  },
+
   block(state, { now, env, today }) {
-    const films = [...(username(env) && state?.user === username(env) ? state.films : []), ...(state?.hand ?? [])]
+    const films = known(state, env)
       .filter(f => f.watchedOn <= today).sort((a, b) => (a.watchedOn < b.watchedOn ? 1 : a.watchedOn > b.watchedOn ? -1 : (b.posted ?? 0) - (a.posted ?? 0)));
     if (!films.length) return null;
     return {

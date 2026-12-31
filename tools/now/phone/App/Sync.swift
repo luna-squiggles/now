@@ -2,7 +2,9 @@ import CoreLocation
 import HealthKit
 import MapKit
 import MediaPlayer
+import MusicKit
 import Observation
+import Photos
 import Security
 import UIKit
 
@@ -59,8 +61,19 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
         }
         try? await health.requestAuthorization(toShare: [], read: [walked, climbed])
         await answered()
-        if isOn("music") { _ = await MPMediaLibrary.requestAuthorization() }
+        if isOn("music") {
+            _ = await MPMediaLibrary.requestAuthorization()
+            _ = await MusicAuthorization.request() // the same permission, so this doesn't ask twice
+        }
         observeSteps()
+    }
+
+    /// Asked only when you turn photos on. Everything else works without it.
+    func askPhotos() async {
+        asking = true
+        _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite) // there's no read-only version to ask for
+        asking = false
+        await send(asked: true)
     }
 
     /// Waits until no question is on screen: the app isn't active while one is.
@@ -110,8 +123,11 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
         hasTried = true
         lastTry = .now.addingTimeInterval(-240) // if nothing gets sent, a minute's wait is enough
         defer { busy = false }
-        // The first send of each, and any you ask for, goes back to the start of the year.
-        let allSteps = full || !saved.bool(forKey: "sentAll"), allFloors = full || !saved.bool(forKey: "sentAllFloors")
+        // The first send of each, and any you ask for, goes back to the start of last year.
+        // Earlier versions only went back to this year, and noted it under another name, so they send once more.
+        let calendar = Calendar(identifier: .gregorian), first = Make.date(Make.start(full: true, now: .now, calendar: calendar), calendar.timeZone)
+        func needsAll(_ key: String) -> Bool { full || Make.needsAll(sentFrom: saved.string(forKey: key), now: .now, calendar: calendar) }
+        let allSteps = needsAll("stepsSentFrom"), allFloors = needsAll("floorsSentFrom")
         var p = Payload()
         if isOn("location") { p.location = await place() }
         if isOn("steps") { p.steps = await steps(allSteps) }
@@ -123,21 +139,29 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
         r.httpMethod = "POST"
         r.setValue("Bearer " + token, forHTTPHeaderField: "authorization")
         r.setValue("application/json", forHTTPHeaderField: "content-type")
-        r.httpBody = try? JSONEncoder().encode(p)
         do {
-            let (body, answer) = try await URLSession.shared.data(for: r, delegate: NoRedirects())
-            let code = (answer as? HTTPURLResponse)?.statusCode ?? 0
+            var body = Data(), code = 0
+            for piece in p.pieces() {
+                r.httpBody = try JSONEncoder().encode(piece)
+                let (data, answer) = try await URLSession.shared.data(for: r, delegate: NoRedirects())
+                (body, code) = (data, (answer as? HTTPURLResponse)?.statusCode ?? 0)
+                if code != 200 { break }
+            }
             let time = Date.now.formatted(date: .abbreviated, time: .shortened)
             switch code {
             case 200:
                 lastTry = .now
                 hasSent = true
-                if allSteps && p.steps != nil { saved.set(true, forKey: "sentAll") }
-                if allFloors && p.climbed != nil { saved.set(true, forKey: "sentAllFloors") }
+                if allSteps && p.steps != nil { saved.set(first, forKey: "stepsSentFrom") }
+                if allFloors && p.climbed != nil { saved.set(first, forKey: "floorsSentFrom") }
                 let parts: [(key: String, name: String, sent: String?)] = [
                     ("location", "your city", p.location?.city), ("steps", "steps", p.steps.map { _ in "steps" }),
                     ("climbed", "floors", p.climbed.map { _ in "floors" }), ("music", "music", p.music.map { _ in "music" })]
-                status = Make.report(sent: parts.compactMap(\.sent), waiting: parts.filter { $0.sent == nil && isOn($0.key) }.map(\.name)) + " \(time)"
+                let report = Make.report(sent: parts.compactMap(\.sent), waiting: parts.filter { $0.sent == nil && isOn($0.key) }.map(\.name)) + " \(time)"
+                status = report
+                let takes = (try? JSONDecoder().decode(Answer.self, from: body))?.takes ?? []
+                let more = [await sendAccount(takes, r), await sendPhotos(takes, r, all: full)].compactMap(\.self)
+                status = more.isEmpty ? report : report + ". " + more.joined(separator: " ")
             case 401: status = "The site didn't accept that token. Paste it again. \(time)"
             default: status = "The site answered \(code), \(time). " + String(decoding: body.prefix(200), as: UTF8.self)
             }
@@ -151,15 +175,23 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
             places.requestLocation()
             Task { try? await Task.sleep(for: .seconds(12)); finish(nil) }
         } ?? places.location
-        guard let l = found, l.timestamp.timeIntervalSinceNow > -6 * 3600, !Make.isFlying(metresPerSecond: l.speed),
-              let ask = MKReverseGeocodingRequest(location: l) else { return nil }
+        guard let l = found, l.timestamp.timeIntervalSinceNow > -6 * 3600, !Make.isFlying(metresPerSecond: l.speed) else { return nil }
         lastPlace = l
+        guard let found = try? await lookUp(l), let country = found.country, let city = found.city else { return nil }
+        return .init(city: city, countryCode: country, timezone: found.zone, at: Make.time(l.timestamp))
+    }
+
+    /// Asks Apple Maps for the city and country. Throws when it's worth asking again later.
+    private func lookUp(_ l: CLLocation) async throws -> PhotoPlaces.Area {
+        let nowhere = PhotoPlaces.Area(zone: "UTC")
+        guard let ask = MKReverseGeocodingRequest(location: l) else { return nowhere }
         ask.preferredLocale = Locale(identifier: "en_GB")
-        guard let item = try? await ask.mapItems.first, let a = item.addressRepresentations,
-              let city = a.cityName, let country = a.region?.identifier else { return nil }
-        let zone = (item.timeZone ?? .current).identifier
-        let name = Make.city(city, country: country, zone: zone, address: a.fullAddress(includingRegion: true, singleLine: true) ?? "")
-        return .init(city: String(name.prefix(80)), countryCode: country, timezone: zone, at: Make.time(l.timestamp))
+        do {
+            guard let item = try await ask.mapItems.first, let a = item.addressRepresentations, let country = a.region?.identifier else { return nowhere }
+            let zone = (item.timeZone ?? .current).identifier
+            let city = a.cityName.map { Make.city($0, country: country, zone: zone, address: a.fullAddress(includingRegion: true, singleLine: true) ?? "") }
+            return .init(country: country, city: city.map { String($0.prefix(80)) }, zone: zone)
+        } catch let e as MKError where e.code == .placemarkNotFound { return nowhere }
     }
 
     private func steps(_ full: Bool) async -> Payload.Steps? {
@@ -201,6 +233,81 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
         let recent = library.compactMap { i in i.lastPlayedDate.map { (i, $0) } }.filter { $0.1 <= .now }.sorted { $0.1 > $1.1 }.prefix(10).compactMap { song($0.0, played: $0.1) }
         let top = Make.topArtists(library.map { ($0.artist ?? "", $0.playCount) })
         return library.isEmpty && playing == nil ? nil : .init(at: Make.time(.now), playing: playing, recent: recent, topArtists: top, listened: listened(library))
+    }
+
+    // MARK: Extras: the account's songs, and places from photos
+
+    /// Sends one extra. True when the site took it. If not, it goes again next time.
+    private func post(_ extras: Extras, like r: URLRequest) async -> Bool {
+        var r = r
+        r.httpBody = try? JSONEncoder().encode(extras)
+        guard let (_, answer) = try? await URLSession.shared.data(for: r, delegate: NoRedirects()) else { return false }
+        return (answer as? HTTPURLResponse)?.statusCode == 200
+    }
+
+    /// The songs your Apple Music account played last, on any device, in your library or not.
+    /// Returns something to say only when it didn't work.
+    private func sendAccount(_ takes: [String], _ r: URLRequest) async -> String? {
+        guard takes.contains("music.account"), isOn("music"), MusicAuthorization.currentStatus == .authorized else { return nil }
+        var ask = MusicRecentlyPlayedRequest<Track>()
+        ask.limit = 20
+        do {
+            let songs = try await ask.response().items.compactMap { t -> Payload.Song? in
+                guard case .song(let s) = t, !s.title.isEmpty, !s.artistName.isEmpty else { return nil }
+                let id = s.id.rawValue
+                return .init(track: String(s.title.prefix(200)), artist: String(s.artistName.prefix(200)), album: s.albumTitle.flatMap { $0.isEmpty ? nil : String($0.prefix(200)) },
+                             storeId: !id.isEmpty && id.count <= 20 && id.allSatisfy(\.isNumber) ? id : nil)
+            }
+            guard !songs.isEmpty else { return nil }
+            return await post(Extras(music: .init(at: Make.time(.now), account: songs)), like: r) ? nil : "Streamed songs will be sent next time."
+        } catch { return "Apple Music didn't share the songs you've streamed (\(error)). If this keeps happening, check that MusicKit is on for this app." }
+    }
+
+    private static let photoFile = URL.applicationSupportDirectory.appending(path: "photoplaces.json")
+
+    /// Looks up a few squares of the map at a time, because Apple limits how many can be asked for, and carries on next time.
+    private func sendPhotos(_ takes: [String], _ r: URLRequest, all: Bool) async -> String? {
+        guard takes.contains("photos"), saved.bool(forKey: "photos") else { return nil }
+        let access = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        guard access == .authorized || access == .limited else { return "Photos aren't allowed. You can change that in the Settings app." }
+        let snaps = await Self.snaps(since: Make.photosFrom(.now))
+        var known = (try? JSONDecoder().decode(PhotoPlaces.self, from: Data(contentsOf: Self.photoFile))) ?? PhotoPlaces()
+        let unknown = known.unknown(snaps), open = UIApplication.shared.applicationState == .active
+        var done = 0
+        for (square, snap) in unknown.prefix(open ? 45 : 8) {
+            guard let area = try? await lookUp(CLLocation(latitude: snap.latitude, longitude: snap.longitude)) else { break } // asked too much, or no signal
+            known.areas[square] = area
+            done += 1
+            if open { status = "Looking up where photos were taken, \(unknown.count - done) places to go." }
+            try? await Task.sleep(for: .milliseconds(300))
+        }
+        let places = known.places(snaps), new = all ? places : known.unsent(places)
+        var sent = new.isEmpty
+        if !new.isEmpty, await post(Extras(photos: .init(replace: all ? true : nil, days: Array(new.prefix(4000)))), like: r) {
+            known.didSend(new, all: all)
+            sent = true
+        }
+        try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(known).write(to: Self.photoFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        let left = unknown.count - done, days = Set(places.map(\.date)).count
+        return (sent ? "Photos show where you were on \(days) days." : "Places from photos will be sent next time.")
+            + (left > 0 ? " \(left) places still to look up. Open the app again in a few minutes." : "")
+            + (access == .limited ? " Only the photos you chose are used." : "")
+    }
+
+    /// Only when and where each was taken. Shared albums and screenshots are left out.
+    private nonisolated static func snaps(since: Date) async -> [PhotoPlaces.Snap] {
+        let options = PHFetchOptions()
+        options.includeAssetSourceTypes = .typeUserLibrary
+        options.predicate = NSPredicate(format: "creationDate >= %@", since as NSDate)
+        var out: [PhotoPlaces.Snap] = []
+        PHAsset.fetchAssets(with: options).enumerateObjects { a, _, _ in
+            guard a.mediaType == .image || a.mediaType == .video, a.mediaSubtypes.isDisjoint(with: [.photoScreenshot, .videoScreenRecording]),
+                  let date = a.creationDate, date <= .now, let l = a.location, CLLocationCoordinate2DIsValid(l.coordinate),
+                  l.coordinate.latitude != 0 || l.coordinate.longitude != 0 else { return }
+            out.append(.init(date: date, latitude: l.coordinate.latitude, longitude: l.coordinate.longitude, speed: l.speed))
+        }
+        return out
     }
 
     /// Kept in a file on this phone: song numbers and play counts, no names.

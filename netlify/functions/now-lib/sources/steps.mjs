@@ -1,5 +1,5 @@
 // Steps per day, from the phone's Health data.
-import { acceptDays } from '../daily.mjs';
+import { acceptDays, everyDay, yearOfState } from '../daily.mjs';
 import { DAY, addDays, iso, localDate } from '../util.mjs';
 
 export default {
@@ -7,6 +7,16 @@ export default {
 
   accept: acceptDays({ key: 'steps', field: 'steps', max: 200000 }),
 
+  year(state, year, { today }) {
+    const found = yearOfState(state, 'steps', year, today);
+    if (!found) return null;
+    const days = Object.fromEntries(Object.entries(state.days).map(([d, v]) => [d, v.steps]));
+    const full = Object.keys(days).filter(d => d.startsWith(`${year}-`) && d < today);
+    return {
+      ...found, dailyAverage: full.length ? Math.round(full.reduce((t, d) => t + days[d], 0) / full.length) : null,
+      days: everyDay(days, year, today),
+    };
+  },
   block(state, { now }) {
     if (!state || now - state.asOf > 3 * DAY) return null;
     const today = localDate(now, state.timezone);

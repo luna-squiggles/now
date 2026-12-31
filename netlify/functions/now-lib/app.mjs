@@ -6,16 +6,18 @@
 //   version  add one when refresh() starts storing something new: what's stored is then fetched
 //     again at the next visit, not when its hour is up
 //   block(state, ctx)  the public block, or null when there's nothing honest to show
+//   year(state, year, ctx)  that year's total, from what's stored: it stays when the block goes quiet
 // To leave a source out, delete its line here.
 import { allowed } from './auth.mjs';
 import { CONTRACT, pick } from './contract.mjs';
 import { update } from './store.mjs';
-import { Bad, iso, localDate } from './util.mjs';
+import { Bad, dayNumber, daysInYear, iso, localDate } from './util.mjs';
 import { dayMap, yearsBlock } from './years.mjs';
 import location, { lastSeen } from './sources/location.mjs';
 import days from './sources/days.mjs';
 import steps from './sources/steps.mjs';
-import flights from './sources/flights.mjs';
+import photos from './sources/photos.mjs';
+import flights, { serving } from './sources/flights.mjs';
 import weather from './sources/weather.mjs';
 import music from './sources/music.mjs';
 import films from './sources/films.mjs';
@@ -27,7 +29,9 @@ import climbed from './sources/climbed.mjs';
 import dictated from './sources/dictated.mjs';
 import claude from './sources/claude.mjs';
 
-export const SOURCES = [location, days, steps, flights, weather, music, films, meetings, writing, code, tabs, climbed, dictated, claude];
+export const SOURCES = [location, days, photos, steps, flights, weather, music, films, meetings, writing, code, tabs, climbed, dictated, claude];
+// Newer things this version accepts, so an up-to-date sender never sends them to an older site.
+const TAKES = ['meetings.months', 'photos', 'music.account'];
 const MAX_BYTES = 512 * 1024;
 
 /** The time zone the page counts days in: wherever the phone last was, else the last landing. */
@@ -51,8 +55,10 @@ const needs = (s, state, ctx) => s.due(state, ctx) || !!(s.version && state && s
 /** Builds the whole public document. deps: { store, now, env, fetch, config } */
 export async function build({ store, now, env, fetch, config }) {
   const states = await readAll(store);
+  states.flights = serving(states.flights);
   const today = localDate(now, homeZone(states, env));
-  const ctx = { now, env, fetch, today };
+  const firstYear = config.firstYear ?? +today.slice(0, 4);
+  const ctx = { now, env, fetch, today, firstYear, states };
   ctx.days = dayMap(states, today);
   ctx.location = await quietly('location', () => location.block(states.location, ctx));
 
@@ -73,12 +79,19 @@ export async function build({ store, now, env, fetch, config }) {
   const shows = (...cubes) => !config.cubes || cubes.some(c => config.cubes.includes(c));
   out.years = await quietly('years', async () => {
     const centre = shows('centre') ? (await import('./centre.mjs')).centre : null; // its tables are big, so only when it's shown
-    return yearsBlock(ctx.days, states.flights, today, config.firstYear ?? +today.slice(0, 4), centre);
+    return yearsBlock(ctx.days, states.flights, today, firstYear, centre);
   });
   for (const key of ['location', 'weather', 'steps', 'music', 'films', 'meetings', 'writing', 'code', 'tabs', 'climbed', 'dictated', 'claude']) if (!shows(key)) out[key] = null;
   if (!shows('countries', 'days', 'flights', 'centre')) out.years = null;
   for (const y of Object.values(out.years ?? {})) {
-    if (!shows('countries', 'days', 'flights')) Object.assign(y, { countries: [], timeline: [], flights: null });
+    if (!shows('countries', 'days', 'flights')) Object.assign(y, { daysKnown: null, daysAtSea: null, countries: [], timeline: [], flights: null });
+  }
+  for (let y = firstYear; y <= +today.slice(0, 4); y++) {
+    const totals = {};
+    for (const s of SOURCES) if (s.year && shows(s.key)) totals[s.key] = await quietly(`${s.key} ${y}`, () => s.year(states[s.key], y, ctx));
+    if (!out.years?.[y] && !Object.values(totals).some(Boolean)) continue;
+    const length = daysInYear(y), blank = { daysElapsed: Math.min(length, dayNumber(today) - dayNumber(`${y}-01-01`) + 1), daysInYear: length, countries: [], timeline: [] };
+    (out.years ??= {})[y] = { ...blank, ...out.years?.[y], totals };
   }
   if (!shows('flight') && out.flights) out.flights.current = null;
   if (!shows('flight', 'flights')) out.flights = null;
@@ -140,5 +153,5 @@ export async function handleIngest(request, { store, now, env }) {
     }
   }
   const failed = Object.keys(errors).length;
-  return reply(!failed ? 200 : Object.keys(saved).length ? 207 : 400, { saved, ...(failed && { errors }) });
+  return reply(!failed ? 200 : Object.keys(saved).length ? 207 : 400, { saved, takes: TAKES, ...(failed && { errors }) });
 }

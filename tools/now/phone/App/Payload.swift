@@ -11,12 +11,37 @@ struct Payload: Codable, Equatable {
     struct Music: Codable, Equatable { var at: String; var playing: Song?; var recent: [Song]; var topArtists: [Artist]; var listened: Listened? }
     struct Listened: Codable, Equatable { struct Day: Codable, Equatable { var date: String; var minutes: Double }; var since: String; var days: [Day] }
 
+    struct Photo: Codable, Hashable { var date, countryCode: String; var city: String? }
+
     var location: Place?
     var steps: Steps?
     var climbed: Floors?
     var music: Music?
     var isEmpty: Bool { location == nil && steps == nil && climbed == nil && music == nil }
+
+    /// The site takes 400 days at a time, so a long history goes in pieces: the oldest first,
+    /// and everything else with the newest.
+    func pieces(of size: Int = 400) -> [Payload] {
+        let long = max(steps?.days.count ?? 0, climbed?.days.count ?? 0)
+        guard long > size else { return [self] }
+        var older = Payload(), newest = self
+        if let s = steps, s.days.count > size { older.steps = s; older.steps!.days = s.days.dropLast(size); newest.steps!.days = s.days.suffix(size) }
+        if let c = climbed, c.days.count > size { older.climbed = c; older.climbed!.days = c.days.dropLast(size); newest.climbed!.days = c.days.suffix(size) }
+        return older.pieces(of: size) + [newest]
+    }
 }
+
+/// Sent after the rest, and only to a site that says it takes them: an older one would refuse them.
+struct Extras: Codable, Equatable {
+    struct Photos: Codable, Equatable { var replace: Bool?; var days: [Payload.Photo] }
+    /// What your account played last, newest first. Apple gives the order but not when.
+    struct Music: Codable, Equatable { var at: String; var account: [Payload.Song] }
+    var photos: Photos?
+    var music: Music?
+}
+
+/// The site's answer. Only what's needed from it.
+struct Answer: Decodable { var takes: [String]? }
 
 enum Make {
     static func time(_ d: Date) -> String { d.formatted(.iso8601) }
@@ -33,11 +58,26 @@ enum Make {
     /// Faster than any train: in a plane, and the country below isn't a visit.
     static func isFlying(metresPerSecond: Double) -> Bool { metresPerSecond > 95 }
 
-    /// The last nine days, or everything since just before 1 January for a full send.
+    /// The last nine days, or everything since just before last year began for a full send:
+    /// an app first opened in January still has the whole of the year that just ended to tell.
     static func start(full: Bool, now: Date, calendar: Calendar) -> Date {
         let today = calendar.startOfDay(for: now)
-        let from = full ? calendar.dateInterval(of: .year, for: now)!.start : today
+        let year = calendar.dateInterval(of: .year, for: now)!.start
+        let from = full ? calendar.date(byAdding: .year, value: -1, to: year)! : today
         return calendar.date(byAdding: .day, value: full ? -7 : -8, to: from)!
+    }
+
+    /// Whether everything has to go: nothing has been sent in full yet, or only by an app that didn't go back this far.
+    static func needsAll(sentFrom: String?, now: Date, calendar: Calendar) -> Bool {
+        guard let sentFrom else { return true }
+        // What the site has already, it keeps. So once sent, the turn of a year asks for nothing more.
+        return sentFrom > date(calendar.dateInterval(of: .year, for: now)!.start, calendar.timeZone)
+    }
+
+    /// The start of last year, in the earliest time zone there is.
+    static func photosFrom(_ now: Date) -> Date {
+        var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(secondsFromGMT: 14 * 3600)!
+        return c.date(byAdding: .year, value: -1, to: c.dateInterval(of: .year, for: now)!.start)!
     }
 
     static func topArtists(_ plays: [(artist: String, count: Int)]) -> [Payload.Artist] {

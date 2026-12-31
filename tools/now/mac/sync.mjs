@@ -11,11 +11,11 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { FLIGHTY, readFlights, sort } from './flighty.mjs';
 import { readNotes } from './granola.mjs';
-import { totals } from './meetings.mjs';
+import { covered, totals } from './meetings.mjs';
 import { HISTORY, readMessages } from './claude.mjs';
 import { INSIGHTS, readWords } from './dictated.mjs';
 import { readTabs } from './tabs.mjs';
-import { addDays } from '../../../netlify/functions/now-lib/util.mjs';
+import { DAY, addDays } from '../../../netlify/functions/now-lib/util.mjs';
 
 const dry = process.argv.includes('--dry-run'), folder = join(homedir(), '.config/now');
 const file = name => join(folder, name);
@@ -33,17 +33,21 @@ if (settings.flighty !== false && existsSync(FLIGHTY)) await attempt('flights', 
   if (found.flights.length) body.flights = found;
 });
 
-const calendar = process.argv.includes('--calendar') ? JSON.parse(readFileSync(0, 'utf8')) : null;
+const calendar = process.argv.includes('--calendar') ? covered(JSON.parse(readFileSync(0, 'utf8')), now) : null;
+let months = null;
 await attempt('meetings', async () => {
   const key = settings.granolaEmail && secret('granola');
   let notes = [];
   if (key) {
-    const since = addDays(`${new Date().getFullYear()}-01-01`, -7);
+    const since = addDays(`${firstYear}-01-01`, -7);
     const kept = await readNotes({ key, email: settings.granolaEmail, since, cache: read('granola.json', {}) });
     if (!dry) { mkdirSync(folder, { recursive: true, mode: 0o700 }); writeFileSync(file('granola.json'), JSON.stringify(kept), { mode: 0o600 }); }
     notes = Object.values(kept);
   }
-  if (calendar || key) body.meetings = totals(calendar ?? [], notes, now, timezone);
+  if (!calendar && !key) return;
+  const { months: found, ...latest } = totals(calendar?.events ?? [], notes, now, timezone, calendar?.from ?? Date.parse(`${firstYear}-01-01`) - 7 * DAY);
+  body.meetings = latest;
+  months = found;
 });
 
 if (cubes.includes('claude') && existsSync(HISTORY)) await attempt('claude', () => { const found = readMessages(now, timezone); if (found) body.claude = found; });
@@ -64,18 +68,27 @@ if (!dry && Object.keys(body).length) await attempt('sending', async () => {
   const token = secret('token');
   if (!settings.url?.startsWith('https://') || !token) throw new Error('add the url to sync.json and the token to the Keychain first');
   setDefaultAutoSelectFamilyAttemptTimeout(5000); // Node's quarter of a second is too short for slow wifi
-  const post = () => fetch(settings.url, {
+  const post = body => fetch(settings.url, {
     method: 'POST', body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(20000),
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
   });
-  let r;
-  for (let tries = 1; !r; tries++) try { r = await post(); } catch (e) { // only totals are sent, so sending twice does no harm
-    if (tries === 3) throw new Error(`no connection (${e.cause?.code ?? e.name})`);
-    await new Promise(done => setTimeout(done, tries * 5000));
-  }
-  const answer = await r.json().catch(() => ({}));
-  if (r.status !== 200) throw new Error(`the site answered ${r.status} ${JSON.stringify(answer.errors ?? answer.error ?? '')}`);
+  const send = async body => {
+    let r;
+    for (let tries = 1; !r; tries++) try { r = await post(body); } catch (e) { // only totals are sent, so sending twice does no harm
+      if (tries === 3) throw new Error(`no connection (${e.cause?.code ?? e.name})`);
+      await new Promise(done => setTimeout(done, tries * 5000));
+    }
+    const answer = await r.json().catch(() => ({}));
+    if (r.status !== 200) throw new Error(`the site answered ${r.status} ${JSON.stringify(answer.errors ?? answer.error ?? '')}`);
+    return answer;
+  };
+  const answer = await send(body);
   console.log('sent', JSON.stringify(answer.saved));
+  // Earlier months go separately, and only to a site that says it takes them: an older one would refuse the lot.
+  if (months?.length && answer.takes?.includes('meetings.months')) {
+    await send({ meetings: { ...body.meetings, months } });
+    console.log(`sent ${months.length} months of meetings, from ${months[0].month}`);
+  }
 });
 for (const p of problems) console.error(p);
 process.exitCode = problems.length ? 1 : 0;

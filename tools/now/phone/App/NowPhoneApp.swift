@@ -23,6 +23,7 @@ struct Home: View {
     @AppStorage("steps") private var steps = true
     @AppStorage("climbed") private var climbed = true
     @AppStorage("music") private var music = true
+    @AppStorage("photos") private var photos = false
     @AppStorage("site") private var site = Sync.usualSite
     @AppStorage("started") private var started = false
     @State private var token = ""
@@ -49,7 +50,7 @@ struct Home: View {
                 } else {
                     Section {
                         Button("Send now") { Task { await sync.send(asked: true) } }.disabled(sync.busy)
-                        Button("Send all of this year again") { Task { await sync.send(full: true, asked: true) } }.disabled(sync.busy)
+                        Button("Send everything again") { Task { await sync.send(full: true, asked: true) } }.disabled(sync.busy)
                         Button("Allow access again") { Task { await sync.askPermission() } }
                     } header: { Text("Sends by itself") } footer: { Text(missing ?? sync.status) }
                 }
@@ -58,6 +59,13 @@ struct Home: View {
                     Toggle("Steps", isOn: $steps)
                     Toggle("Floors climbed", isOn: $climbed)
                     Toggle("Music", isOn: $music)
+                }
+                if started {
+                    Section {
+                        Toggle("Places from photos", isOn: $photos).onChange(of: photos) { if photos { Task { await sync.askPhotos() } } }
+                    } footer: {
+                        Text("Fills in where you've been, this year and last, from where your photos were taken. The app reads only the place and date of each photo, and asks Apple Maps which city that is. Your site gets the date, country and city: never a photo, its exact position or the time. Screenshots, shared albums and places with only one photo that day are ignored.")
+                    }
                 }
             }
             .navigationTitle("Now")

@@ -9,12 +9,24 @@ struct Event: Encodable {
 
 func info(_ key: String) -> String { Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "" }
 
-func calendarEvents() async -> [Event]? {
+/// `from` says how far back these go, in milliseconds like the rest.
+struct Found: Encodable { let from: Double, events: [Event] }
+
+func calendarEvents() async -> Found? {
     let store = EKEventStore()
     guard (try? await store.requestFullAccessToEvents()) == true else { return nil }
-    let now = Date(), year = Calendar.current.dateInterval(of: .year, for: now)!.start
-    let from = year.addingTimeInterval(-8 * 86400)
-    return store.events(matching: store.predicateForEvents(withStart: from, end: now, calendars: nil)).map { e in
+    // From the first year on the page, so last year's meetings can still be counted next year.
+    let now = Date(), calendar = Calendar(identifier: .gregorian), thisYear = calendar.component(.year, from: now)
+    let firstYear = min(Int(info("NowFirstYear")) ?? thisYear, thisYear)
+    func start(_ year: Int) -> Date { calendar.date(from: DateComponents(year: year, month: 1, day: 1))! }
+    let from = start(firstYear).addingTimeInterval(-8 * 86400)
+    var found: [EKEvent] = []
+    for year in firstYear...thisYear { // a year at a time: EventKit quietly stops after four
+        let first = year == firstYear ? from : start(year), last = min(now, start(year + 1))
+        found += store.events(matching: store.predicateForEvents(withStart: first, end: last, calendars: nil))
+            .filter { $0.startDate >= first && ($0.startDate < last || year == thisYear) } // one running over New Year is in both
+    }
+    return Found(from: from.timeIntervalSince1970 * 1000, events: found.map { e in
         let people = e.attendees ?? []
         let me = people.first(where: \.isCurrentUser)
         let human: (EKParticipant) -> Bool = { $0.participantType != .room && $0.participantType != .resource }
@@ -23,7 +35,7 @@ func calendarEvents() async -> [Event]? {
         return Event(uid: e.calendarItemExternalIdentifier, start: e.startDate.timeIntervalSince1970 * 1000,
                      end: e.endDate.timeIntervalSince1970 * 1000, allDay: e.isAllDay,
                      declined: me?.participantStatus == .declined, cancelled: e.status == .canceled, others: others.count)
-    }
+    })
 }
 
 let events = await calendarEvents()

@@ -13,13 +13,28 @@ const met = { count: n, hours: n };
 const route = { from: s, fromCity: s, fromLat: n, fromLon: n, to: s, toCity: s, toLat: n, toLon: n, count: n, lastDate: s };
 
 const counts = { week: n, month: n, year: n };
+const numbers = max => v => (Array.isArray(v) ? v.slice(0, max).map(n) : null);
+const tally = { total: n, since: s, until: s, months: numbers(12) };
 const point = { lat: n, lon: n };
 const year = {
   daysElapsed: n, daysInYear: n, daysKnown: n, daysAtSea: n,
   countries: each({ country: s, countryCode: s, days: n, firstDay: s, cities: v => (Array.isArray(v) ? v.map(s) : []) }, 250),
-  timeline: each({ from: s, to: s, countryCode: s, city: s }, 400),
+  timeline: each({ from: s, to: s, countryCode: s, city: s }, 1500),
   centre: { ...point, place: s, path: each({ month: n, ...point }, 12) },
-  flights: { count: n, distanceKm: n, hoursInAir: n, airports: n, airlines: n, routes: each(route, 1000) },
+  flights: { count: n, distanceKm: n, hoursInAir: n, airports: n, airlines: n, routes: each(route, 1000),
+    since: s, months: numbers(12), minutesLate: n, minutesEarly: n, timed: n,
+    longest: { from: s, fromCity: s, to: s, toCity: s, date: s, distanceKm: n, durationMin: n },
+    topAirline: { name: s, count: n }, topAircraft: { name: s, count: n },
+  },
+  totals: { // one for each cube that counts something: null when nothing was counted that year
+    steps: { ...tally, dailyAverage: n, days: numbers(366) },
+    climbed: { ...tally, floors: n, peak: { name: s, metres: n } },
+    music: tally, films: tally,
+    meetings: { ...tally, hours: n, hoursByMonth: numbers(12) },
+    writing: { ...tally, posts: n },
+    code: { ...tally, days: numbers(366) },
+    dictated: tally, claude: tally,
+  },
 };
 
 export const CONTRACT = {

@@ -1,5 +1,6 @@
 // Flights. Landed ones are kept; one in the air can be shown while it lasts.
 // A flight that hasn't left yet is refused here, so the server never holds it.
+import served from '../served.json' with { type: 'json' };
 import { Bad, HOUR, code, instant, iso, list, localDate, match, maybe, number, object, text, zone } from '../util.mjs';
 
 const airport = match(/^[A-Z0-9]{3,4}$/, 'an airport code');
@@ -9,6 +10,12 @@ const common = {
   airline: maybe(text(80)), number: maybe(text(12)), aircraft: maybe(text(80)), distanceKm: number(0, 20100), departedAt: instant,
 };
 export const inAirAllowed = env => env.NOW_SHOW_IN_AIR === 'on';
+
+/** Some airports are listed under the village they're in. This puts back the place they serve. */
+export const serving = state => {
+  const name = f => ({ ...f, fromCity: served[f.from] ?? f.fromCity, toCity: served[f.to] ?? f.toCity });
+  return state && { ...state, flights: state.flights.map(name), current: state.current && name(state.current) };
+};
 
 export default {
   key: 'flights',

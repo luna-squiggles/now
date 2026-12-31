@@ -1,6 +1,7 @@
 // Your newest post, from any blog's RSS or Atom feed, and how many words you've published.
 // Title, link, date and the publication's name are kept, and one number for each post.
 // The posts themselves never are.
+import { yearOf } from '../daily.mjs';
 import { countWords, decode, readFeed } from '../rss.mjs';
 import { HOUR, grab } from '../util.mjs';
 
@@ -56,6 +57,19 @@ export default {
     if (!posts.length) return { feed, triedAt: ctx.now, post: old?.post ?? null, counted: old?.counted ?? null };
     const { words: _, ...newest } = posts[0];
     return { feed, triedAt: ctx.now, post: { ...newest, publication }, counted: await count(posts, old?.counted, ctx, feed) };
+  },
+  year(state, year, { now, env, today }) {
+    if (!state?.counted || state.feed !== feedOf(env)) return null;
+    const days = {}; let posts = 0;
+    for (const [at, n] of Object.entries(state.counted.posts)) {
+      const day = new Date(+at).toISOString().slice(0, 10);
+      if (+at > now || day > today || !day.startsWith(`${year}-`)) continue;
+      if (n === null) return null; // a post that can't be counted, so there's no honest total
+      days[day] = (days[day] ?? 0) + n;
+      posts++;
+    }
+    const found = yearOf(days, { year, today, since: state.counted.from ? new Date(state.counted.from).toISOString().slice(0, 10) : null });
+    return found && { ...found, posts };
   },
   block: (state, { now, env, today }) => (state?.post && state.feed === feedOf(env) && state.post.at <= now ? {
     title: state.post.title, url: state.post.url, publishedOn: new Date(state.post.at).toISOString().slice(0, 10), publication: state.post.publication,

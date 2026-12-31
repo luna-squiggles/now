@@ -3,7 +3,8 @@
 // Without a token this reads the contribution graph that's on every public profile. It
 // includes private work, as counts only, if you've turned that on in your profile. With
 // GITHUB_TOKEN it asks GitHub's API for the same calendar, which is less likely to change.
-import { DAY, HOUR, addDays, grab } from '../util.mjs';
+import { everyDay, yearOf } from '../daily.mjs';
+import { DAY, HOUR, addDays, grab, localDate } from '../util.mjs';
 
 const user = env => (/^[a-z\d](?:[a-z\d-]{0,38})$/i.test(env.GITHUB_USERNAME ?? '') ? env.GITHUB_USERNAME : null);
 
@@ -17,13 +18,21 @@ export function readGraph(html) {
   return Object.keys(days).length >= 300 ? days : null; // a year's worth, or something is wrong
 }
 
-async function fromApi(ctx, login) {
-  const query = 'query($login:String!){user(login:$login){contributionsCollection{contributionCalendar{weeks{contributionDays{date contributionCount}}}}}}';
+// Without a year: the last twelve months.
+async function fromApi(ctx, login, year) {
+  const span = year ? { from: `${year}-01-01T00:00:00Z`, to: `${year}-12-31T23:59:59Z` } : {};
+  const query = 'query($login:String!,$from:DateTime,$to:DateTime){user(login:$login){contributionsCollection(from:$from,to:$to){contributionCalendar{weeks{contributionDays{date contributionCount}}}}}}';
   const r = await grab(ctx, 'https://api.github.com/graphql', 'json', {
-    method: 'POST', body: JSON.stringify({ query, variables: { login } }), headers: { authorization: `Bearer ${ctx.env.GITHUB_TOKEN}` },
+    method: 'POST', body: JSON.stringify({ query, variables: { login, ...span } }), headers: { authorization: `Bearer ${ctx.env.GITHUB_TOKEN}` },
   });
   const weeks = r?.data?.user?.contributionsCollection?.contributionCalendar?.weeks;
   return weeks ? Object.fromEntries(weeks.flatMap(w => w.contributionDays).map(d => [d.date, d.contributionCount])) : null;
+}
+
+async function fetchDays(ctx, login, year) {
+  if (ctx.env.GITHUB_TOKEN) return fromApi(ctx, login, year);
+  const html = await grab(ctx, `https://github.com/users/${login}/contributions${year ? `?from=${year}-01-01&to=${year}-12-31` : ''}`, 'text');
+  return html && readGraph(html);
 }
 
 export default {
@@ -31,10 +40,19 @@ export default {
   version: 1,
   due: (state, { now, env }) => !!user(env) && (state?.user !== user(env) || now - state.triedAt > HOUR),
   async refresh(state, ctx) {
-    const login = user(ctx.env);
-    const html = ctx.env.GITHUB_TOKEN ? null : await grab(ctx, `https://github.com/users/${login}/contributions`, 'text');
-    const days = ctx.env.GITHUB_TOKEN ? await fromApi(ctx, login) : html && readGraph(html);
-    return days ? { user: login, triedAt: ctx.now, at: ctx.now, days } : { ...(state?.user === login ? state : { user: login }), triedAt: ctx.now };
+    const login = user(ctx.env), old = state?.user === login ? state : { user: login };
+    const latest = await fetchDays(ctx, login);
+    if (!latest) return { ...old, triedAt: ctx.now };
+    let days = { ...old.days, ...latest }; // what has dropped off the end of the graph is kept
+    for (let y = ctx.firstYear; y < +ctx.today.slice(0, 4); y++) {
+      if (!(`${y}-01-01` in days)) days = { ...await fetchDays(ctx, login, y), ...days }; // a past year this never saw all of
+    }
+    return { user: login, triedAt: ctx.now, at: ctx.now, days };
+  },
+  year(state, year, { env, today }) {
+    if (!state?.days || state.user !== user(env)) return null;
+    const found = yearOf(state.days, { year, today, since: Object.keys(state.days).sort()[0], heard: localDate(state.at) });
+    return found && { ...found, days: everyDay(state.days, year, today) };
   },
   block(state, { now, env, today }) {
     if (!state?.days || state.user !== user(env) || now - state.at > 3 * DAY) return null;
