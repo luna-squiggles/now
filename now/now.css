@@ -5,7 +5,7 @@
 @font-face{font-family:Sentient;src:url(assets/Sentient-Medium.woff2) format("woff2");font-weight:500;font-display:block}
 
 /* now.js sets the colours from config.json. Everything sits on four columns, with one gap and one margin. */
-:root{--ink:#1c1857;--paper:#f8f2ea;--edge:40px;--gap:24px;--pad:28px;--round:44px;--serif:Sentient,Georgia,serif}
+:root{--ink:#1b1533;--paper:#f7f5f1;--edge:40px;--gap:24px;--pad:28px;--round:44px;--serif:Sentient,Georgia,serif}
 *{box-sizing:border-box;margin:0;padding:0}
 [hidden]{display:none!important}
 html{background:var(--paper);-webkit-text-size-adjust:100%}
@@ -13,6 +13,9 @@ body{color:var(--ink);font:600 17px/1.32 "Familjen Grotesk",system-ui,sans-serif
 /* The page is a sheet with round corners at the bottom. The foot is flat colour, stuck in place beneath it, so scrolling past the end lifts the sheet off. */
 #sheet{position:relative;z-index:1;overflow:clip;border-radius:0 0 56px 56px;background:var(--paper)}
 #end{position:sticky;bottom:var(--sink,0px);z-index:0;background:var(--foot,var(--land));padding:84px var(--edge) 40px;display:flex;flex-direction:column;gap:44px}
+/* The colour carries on up behind the sheet, so its round corners always have it behind them */
+#end:empty{display:none}
+#end::before{content:"";position:absolute;inset:auto 0 100%;height:50vh;background:inherit;pointer-events:none}html.ended{background:var(--foot,var(--land))}
 #end a:focus-visible{outline-color:var(--ink)}
 .credits{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:26px var(--gap)}.credits dt{font:500 22px/1.2 var(--serif);margin-bottom:4px}.credits a{display:inline-block;padding:3px 0}
 .last{display:flex;flex-wrap:wrap;gap:6px 32px;margin-top:auto}
@@ -42,44 +45,38 @@ section{padding-inline:var(--edge)}
 .top{display:flex;justify-content:space-between;align-items:center;gap:var(--gap)}
 .switch{display:flex;gap:8px}.pill{font:500 22px/48px var(--serif);padding:0 20px;border-radius:24px}
 /* The year */
-.year{min-height:100svh;padding-bottom:24px;display:flex;flex-direction:column}
+.year{padding-bottom:24px;display:flex;flex-direction:column}
 .pools{position:relative;flex:none;margin:auto 0;touch-action:manipulation}
 .pool{position:absolute;display:block;padding:0;pointer-events:none;border-radius:40px}.pool:focus-visible{outline:3px solid var(--ink);outline-offset:6px}
 .pool span{position:absolute;white-space:nowrap;line-height:1;transform:translate(-50%,-50%);pointer-events:none;font:600 17px/1 "Familjen Grotesk",sans-serif}
 .pool .n{font-family:var(--serif);font-weight:500}.pool .b{font:500 30px/1 var(--serif)}
 .flat #page .pool{-webkit-mask:none!important;mask:none!important}.flat .pool span{-webkit-mask:var(--grain);mask:var(--grain)}
 @media(max-width:619px){.pool span{font-size:16px}}
-.mountain{position:relative;height:600px;margin-top:90px}.height{position:absolute;left:var(--edge)}.giant{font:500 230px/.86 var(--serif);white-space:nowrap}.giant+p{font:500 30px/1.12 var(--serif);padding-top:34px}.peak{position:absolute;white-space:nowrap}.peak span{font:500 30px/1.12 var(--serif)}
 .map{padding-top:110px}.map .top{position:relative}.chartmap{position:relative;height:min(46vw,680px);margin:0 calc(-1*var(--edge))}.map.empty .chartmap{height:min(36vw,460px)}.tag{position:absolute;left:0;top:0;font-size:17px;line-height:20px}
-/* Small boxes in full rows. Every wide one has its figures on the left and its picture or list on the right */
-.numbers{display:grid;gap:var(--snug);--snug:14px;margin-top:14px}.map .tiles{--snug:14px;margin-top:-20px}.tiles{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:var(--snug)}
-.tile{border-radius:26px;padding:18px 20px;min-height:132px;display:flex;font-size:15px;line-height:1.25}.tile .big{font-size:46px}.tile .next{font-size:28px;line-height:1.1}
-.figure{display:flex;flex-direction:column;gap:3px;min-width:0;text-wrap:balance}.tile>.figure{width:100%}
-.wide{min-height:204px;gap:20px}.wide>.figures{flex:0 0 36%;min-width:0;display:flex;flex-direction:column;justify-content:space-between;gap:10px}.wide.one>*{flex:1}.wide>.chart,.wide>ul{flex:1;min-width:0}
-b{font-weight:inherit}.chart{display:flex;align-items:flex-end}.chart span{flex:1;text-align:center;font-size:14px;line-height:18px}
-.tile ul{display:flex;flex-direction:column;justify-content:space-between}.tile li{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:36px;line-height:1.15}.tile li i{flex:none;width:70px;height:14px}.tile li .n{white-space:nowrap}
-.name{font:500 26px/1.1 var(--serif);margin:3px 0;overflow-wrap:anywhere;text-wrap:balance}.name.long{font-size:20px}
-.cover{align-items:center}.cover i{flex:none;width:150px;aspect-ratio:1}
-.last.wide{flex-direction:column;justify-content:space-between;gap:8px}.last.wide>.figures{flex:none;flex-direction:row;justify-content:flex-start;gap:clamp(12px,1.8vw,26px)}.way{display:flex;align-items:center;gap:12px;font:500 22px/1 var(--serif)}.way i{flex:1;height:30px}
-/* A song's whole box is its link */
-.song,.cover{position:relative}.song a::after,.cover a::after{content:"";position:absolute;inset:0;border-radius:inherit}.song a:focus-visible,.cover a:focus-visible{outline:none}:is(.song,.cover):has(a:focus-visible){outline:3px solid var(--ink);outline-offset:3px}
+/* The widgets. Every one is a whole number of square cells. now.js measures the cell and says who goes where. */
+.numbers{--snug:14px;padding-top:110px}.map+.numbers{padding-top:36px}.numbers .top{margin-bottom:26px}.numbers+.map{padding-top:90px}
+.grid{display:grid;grid-template-columns:repeat(var(--c),var(--cell));grid-auto-rows:var(--cell);gap:var(--snug)}
+.tile{position:relative;min-width:0;min-height:0;border-radius:26px;padding:20px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;font-size:15px;line-height:1.25}
+.tile .big{font-size:46px;font-variant-numeric:lining-nums}.tile .next{font-size:26px;line-height:1.1}.figure{display:flex;flex-direction:column;gap:3px;min-width:0;text-wrap:balance}
+.alone{padding-top:26px!important}.alone>p{margin-bottom:10px}b{font-weight:inherit}
+/* A song's whole box is its link. A widget can ask for the same with class: 'link' */
+.song{position:relative}.song a::after,.link a::after{content:"";position:absolute;inset:0;border-radius:inherit}.song a:focus-visible,.link a:focus-visible{outline:none}:is(.song,.link):has(a:focus-visible){outline:3px solid var(--ink);outline-offset:3px}
 .plain{padding:24px}
 
 /* No WebGL */
 .flat #page :is(.say,.place span,h2,h3,p:not(:has(p)),li,dt,dd,button,.tag){-webkit-mask:var(--grain);mask:var(--grain)}
-.flat .glass{background:linear-gradient(160deg,color-mix(in srgb,var(--paper) 50%,transparent),color-mix(in srgb,var(--glass) 30%,transparent) 40%,color-mix(in srgb,var(--paper) 72%,transparent));border:2px solid color-mix(in srgb,#fff 80%,transparent)}.flat.stained .glass{background:linear-gradient(160deg,color-mix(in srgb,#fff 32%,transparent),transparent 45%)}
+.flat.cleanwords #page .tile :is(p,li,h3){-webkit-mask:none;mask:none}
+.flat .glass{background:linear-gradient(160deg,color-mix(in srgb,var(--paper) 50%,transparent),color-mix(in srgb,var(--glass) 30%,transparent) 40%,color-mix(in srgb,var(--paper) 72%,transparent));border:2px solid color-mix(in srgb,#fff 80%,transparent)}.flat.stained .glass{background:linear-gradient(160deg,color-mix(in srgb,#fff 32%,transparent),transparent 45%)}.flat .glass.shaped{background:none;border-color:transparent}
 
 @media(max-height:780px) and (min-width:1080px){.first .cubes{--tall:min(43svh,(100vw - 2*var(--edge) - 3*var(--gap))/4*1.1)}.first .cube .big{font-size:60px}.first .song .big{font-size:28px}.first .long .big{font-size:22px}}
-@media(max-width:1079px){:root{--edge:32px;--gap:18px;--pad:22px;--round:36px}.giant{font-size:150px}.mountain{height:460px}.big{font-size:60px}.year,.map{padding-top:84px}.credits{grid-template-columns:repeat(3,minmax(0,1fr))}.chart b{display:none}.wides{grid-template-columns:repeat(2,minmax(0,1fr))}.wides>:last-child:nth-child(odd){grid-column:1/-1}}
+@media(max-width:1079px){:root{--edge:32px;--gap:18px;--pad:22px;--round:36px}.big{font-size:60px}.year,.numbers{padding-top:84px}.numbers+.map{padding-top:70px}.credits{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:1079px) and (orientation:portrait){.first h1,.now{grid-column:1/-1}.first{display:flex;flex-direction:column}.first .cubes{margin-top:auto;align-self:stretch}.now{margin-top:10px}.first .cubes{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:1.5fr auto 1fr auto;--tall:min(56svh,720px)}.first .cubes[data-n="1"],.first .cubes[data-n="2"]{grid-template-rows:1fr auto;--tall:min(22svh,300px)}.first .cubes[data-n="3"] .cube:last-child{grid-column:1/-1}.first .cubes[data-n="1"]{grid-template-columns:1fr}}
-@media(min-width:1080px) and (max-width:1279px){.tile{padding:16px}.last .next{font-size:22px}.last.wide>.figures{gap:12px}}
-@media(min-width:620px) and (max-width:1079px){.tiles:not(.wides):is([data-n="5"],[data-n="6"]){grid-template-columns:repeat(6,minmax(0,1fr))}.tiles:not(.wides):is([data-n="5"],[data-n="6"])>*{grid-column:span 2}.tiles[data-n="5"]>:nth-child(n+4){grid-column:span 3}}
+@media(min-width:1080px) and (max-width:1279px){.tile{padding:16px}.tile .big{font-size:40px}}
 @media(max-width:619px){:root{--edge:16px;--gap:12px;--pad:16px;--round:26px}body{font-size:16px}h1,h2,h3{font-size:24px}.first{padding-block:18px 16px;min-height:0}.now{margin-top:6px}.big{font-size:44px}.cube{row-gap:2px}.yr{display:none}.song .big{font-size:22px}.long .big{font-size:17px}.here .lines p:nth-child(2),.left .lines p:nth-child(2),.plane .lines p:nth-child(2){display:none}
-.first .cubes{--tall:min(49svh,100vw + 6px);grid-template-rows:1.3fr auto 1fr auto}.first .cubes[data-n="1"],.first .cubes[data-n="2"]{grid-template-rows:1fr auto;--tall:min(24svh,(100vw - 44px)/2)}.year,.map{padding-top:64px}.top{display:block}.year h2{font-size:min(24px,6.15vw)}.pill{font-size:18px;line-height:44px;padding:0 13px}.switch{gap:4px;margin:10px 0 0 -13px}
+.first .cubes{--tall:min(49svh,100vw + 6px);grid-template-rows:1.3fr auto 1fr auto}.first .cubes[data-n="1"],.first .cubes[data-n="2"]{grid-template-rows:1fr auto;--tall:min(24svh,(100vw - 44px)/2)}.year,.numbers{padding-top:64px}.numbers+.map{padding-top:54px}.numbers .top{margin-bottom:18px}.top{display:block}.year h2{font-size:min(24px,6.15vw)}.pill{font-size:18px;line-height:44px;padding:0 13px}.switch{gap:4px;margin:10px 0 0 -13px}
 #sheet{border-radius:0 0 34px 34px}#end{padding-block:56px 22px;gap:18px}#end h2{font-size:22px}.credits{grid-template-columns:1fr;gap:0}.credits div{display:flex;gap:0 14px;align-items:baseline;line-height:30px}.credits dt{flex:0 0 112px;font-size:17px;line-height:30px;margin:0}.credits a{padding:0}.last{gap:0 18px}
-.giant{font-size:104px}.giant+p{font-size:24px;padding-top:20px}.mountain{height:540px;margin-top:60px}.peak span{font-size:22px}.chartmap{height:min(100vw,66svh)}.map.empty .chartmap{height:56vw}.tag{font-size:15px;line-height:18px}
-.numbers,.map .tiles{--snug:10px}.map .tiles{margin-top:0}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tiles:not(.wides)>:last-child:nth-child(odd),.wides>*{grid-column:1/-1}
-.chart b{display:inline}.tile{border-radius:20px;padding:14px 16px;min-height:112px}.tile .big{font-size:38px}.tile .next{font-size:24px}.wide{min-height:176px;gap:14px}.name{font-size:23px}.cover i{width:112px}.cover{min-height:0}}
+.chartmap{height:min(100vw,66svh)}.map.empty .chartmap{height:56vw}.tag{font-size:15px;line-height:18px}
+.numbers{--snug:10px}.map+.numbers{padding-top:26px}.tile{border-radius:20px;padding:16px}.tile .big{font-size:38px}.tile .next{font-size:23px}}
 /* Asked for less motion: the foot is simply the end of the page */
 @media(prefers-reduced-motion:reduce){#end{position:relative;bottom:auto}}
 @media(forced-colors:active){#page,#end{color:CanvasText!important}#print{display:none}}
