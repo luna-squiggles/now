@@ -2,7 +2,7 @@ import Foundation
 
 /// What is sent to /now/ingest. City and country only: there is nowhere to put a coordinate.
 struct Payload: Codable, Equatable {
-    struct Place: Codable, Equatable { var city, countryCode, timezone, at: String }
+    struct Place: Codable, Equatable { var city: String?; var countryCode, timezone, at: String }
     struct Day: Codable, Equatable { var date: String; var steps: Int }
     struct Steps: Codable, Equatable { var asOf, timezone: String; var replace: Bool?; var days: [Day] }
     struct Floors: Codable, Equatable { struct Day: Codable, Equatable { var date: String; var floors: Int }; var asOf, timezone: String; var replace: Bool?; var days: [Day] }
@@ -38,6 +38,7 @@ struct Extras: Codable, Equatable {
     struct Music: Codable, Equatable { var at: String; var account: [Payload.Song] }
     var photos: Photos?
     var music: Music?
+    var location: Payload.Place? // when only the country is known
 }
 
 /// The site's answer. Only what's needed from it.
@@ -109,14 +110,16 @@ enum Make {
     }
 }
 
-/// Time spent on songs from your library, worked out by looking at how many times each has been
-/// played, and looking again later. Starts at the first look: nothing before that is counted.
+/// Time spent on songs, worked out in two ways by looking, and looking again later: how many times
+/// each song in your library has been played, and which songs are new at the front of the list your
+/// account played last. Starts at the first look: nothing before that is counted.
 struct Listening: Codable, Equatable {
     struct Song { var id: UInt64, plays: Int, seconds: Double, last: Date? }
 
     var since: Date
     var plays: [UInt64: Int]
     var minutes: [String: Double] = [:]
+    var account: Account?
 
     init(first songs: [Song], now: Date) {
         since = now
@@ -132,11 +135,68 @@ struct Listening: Codable, Equatable {
             let day = Make.date(last, zone)
             minutes[day] = min(1440, minutes[day, default: 0] + Double(s.plays - before) * s.seconds / 60)
         }
+        minutes = Self.latest(minutes, zone, now)
+    }
+
+    private static func latest(_ days: [String: Double], _ zone: TimeZone, _ now: Date) -> [String: Double] {
         let oldest = Make.date(now.addingTimeInterval(-50 * 86400), zone)
-        minutes = minutes.filter { $0.key >= oldest } // the site keeps the rest
+        return days.filter { $0.key >= oldest } // the site keeps the rest
+    }
+
+    /// The account's list, as it was at the last look. Only song numbers, no names.
+    ///
+    /// This is an estimate, and usually a low one. Apple gives an order and no times, and seems to list
+    /// a song once however often it's played, so repeats are lost, and so is anything that came and went
+    /// between two looks. Skipped songs would count in full, except that no look adds more than the
+    /// time that has passed since the last.
+    struct Account: Codable, Equatable {
+        struct Song: Equatable { var id: String, seconds: Double }
+        var at: Date
+        var songs: [String]
+        var minutes: [String: Double] = [:]
+        var odd = 0
+
+        init(first songs: [Song], now: Date) { (at, self.songs) = (now, songs.map(\.id)) }
+
+        /// How many at the front are new. nil when the two lists can't both be right.
+        static func new(_ now: [String], since old: [String]) -> Int? {
+            for n in now.indices {
+                let front = Set(now[..<n]), rest = now[n...]
+                if zip(rest, old).allSatisfy(==) || zip(rest, old.filter { !front.contains($0) }).allSatisfy(==) { return n }
+            }
+            return Set(now).isDisjoint(with: old) ? now.count : nil
+        }
+
+        mutating func look(_ list: [Song], zone: TimeZone, now: Date) {
+            guard now > at, !list.isEmpty else { return }
+            guard let n = Self.new(list.map(\.id), since: songs) else {
+                // Apple sometimes answers with an old list. Wait for a good one, but not for ever.
+                odd += 1
+                if odd > 3 { (at, songs, odd) = (now, list.map(\.id), 0) }
+                return
+            }
+            let passed = now.timeIntervalSince(at), heard = min(list.prefix(n).reduce(0) { $0 + $1.seconds }, passed)
+            // Nobody knows when in between, so it's shared evenly over the days.
+            var calendar = Calendar(identifier: .gregorian); calendar.timeZone = zone
+            var from = at
+            while heard > 0, from < now {
+                let to = min(now, calendar.dateInterval(of: .day, for: from)!.end)
+                minutes[Make.date(from, zone), default: 0] += heard * to.timeIntervalSince(from) / passed / 60
+                from = to
+            }
+            minutes = Listening.latest(minutes, zone, now).mapValues { min(1440, $0) }
+            (at, songs, odd) = (now, list.map(\.id), 0)
+        }
+    }
+
+    mutating func look(account list: [Account.Song], zone: TimeZone, now: Date) {
+        guard !list.isEmpty else { return }
+        if account == nil { account = Account(first: list, now: now) } else { account!.look(list, zone: zone, now: now) }
     }
 
     func payload(_ zone: TimeZone) -> Payload.Listened {
-        .init(since: Make.date(since, zone), days: minutes.filter { $0.key >= Make.date(since, zone) }.sorted { $0.key < $1.key }.map { .init(date: $0.key, minutes: ($0.value * 10).rounded() / 10) })
+        // Most songs in the library are in the account's list too, so the larger counts, never both.
+        let minutes = self.minutes.merging(account?.minutes ?? [:], uniquingKeysWith: max)
+        return .init(since: Make.date(since, zone), days: minutes.filter { $0.key >= Make.date(since, zone) }.sorted { $0.key < $1.key }.map { .init(date: $0.key, minutes: ($0.value * 10).rounded() / 10) })
     }
 }

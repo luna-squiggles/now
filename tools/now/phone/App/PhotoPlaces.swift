@@ -18,6 +18,9 @@ struct PhotoPlaces: Codable, Equatable {
     /// Squares of about five kilometres, so a thousand photos of one town are looked up once.
     static func square(_ s: Snap) -> String { "\(Int((s.latitude * 20).rounded(.down))),\(Int((s.longitude * 20).rounded(.down)))" }
 
+    /// Names kept by an earlier version could be finer than a town.
+    mutating func onlyTowns() { areas = areas.mapValues { a in var a = a; a.city = a.country.flatMap { Towns.town(a.city, country: $0) }; return a } }
+
     /// One photo in each square still to look up, the most photographed squares first.
     func unknown(_ snaps: [Snap]) -> [(square: String, snap: Snap)] {
         Dictionary(grouping: snaps.filter { !Make.isFlying(metresPerSecond: $0.speed) }, by: Self.square)

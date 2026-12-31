@@ -1,7 +1,7 @@
 // Music from the phone's Music app. Cover art and links come from Apple's public
 // lookup, by the song's catalogue number.
-import { yearOf } from '../daily.mjs';
-import { Bad, DAY, HOUR, MINUTE, addDays, date, grab, instant, iso, list, localDate, match, maybe, number, object, past, text } from '../util.mjs';
+import { monthsOf, yearOf } from '../daily.mjs';
+import { Bad, DAY, HOUR, MINUTE, addDays, date, dayNumber, grab, instant, iso, list, localDate, match, maybe, number, object, past, text } from '../util.mjs';
 
 const song = { track: text(200), artist: text(200), album: maybe(text(200)), storeId: maybe(match(/^\d{1,20}$/, 'a store number')) };
 const same = (a, b) => a.track === b.track && a.artist === b.artist;
@@ -19,11 +19,47 @@ function tally(sent, old, tomorrow) {
   return { since: old && old.since < sent.since ? old.since : sent.since, days };
 }
 
-function hours(listened, today) {
-  if (!listened) return null;
-  const sum = from => Math.round(Object.entries(listened.days).reduce((t, [d, m]) => (d >= from && d <= today ? t + m : t), 0) / 6) / 10;
-  return { week: sum(addDays(today, -6)), month: sum(today.slice(0, 8) + '01'), year: sum(today.slice(0, 5) + '01-01'), since: listened.since };
+const FEW = 28; // days. A finished year measured for less than this has no figure worth showing.
+const tenth = hours => Math.round(hours * 10) / 10;
+
+/**
+ * Hours listened in a year. A month from Apple's own record replaces what the phone made of it.
+ * The phone's part is an estimate: see Listening in the phone app. Null when there's no figure, never 0.
+ */
+function yearOfHours(state, year, today) {
+  const { listened, months: record = {} } = state ?? {}, names = monthsOf(year).filter(m => `${m}-01` <= today);
+  const known = names.filter(m => m in record);
+  const phone = listened && yearOf(listened.days, { year, today, since: listened.since, heard: localDate(state.at), round: m => m / 60 });
+  const last = `${year}-12-31`, start = listened?.since > `${year}-01-01` ? listened.since : `${year}-01-01`;
+  const enough = phone && (last >= today || known.length || dayNumber(last) - dayNumber(start) >= FEW);
+  if (!known.length && !enough) return null;
+  const months = monthsOf(year).map((m, i) => record[m] ?? phone?.months[i] ?? null);
+  const total = tenth(months.reduce((t, h) => t + (h ?? 0), 0));
+  if (!total) return null;
+  const from = [known[0] && `${known[0]}-01`, phone && start].filter(Boolean).sort()[0];
+  const lastKnown = known.at(-1), over = lastKnown === names.at(-1);
+  const until = over ? null : phone ? phone.until : addDays(`${names[names.indexOf(lastKnown) + 1]}-01`, -1);
+  return { total, since: from > `${year}-01-01` ? from : null, until, months: months.map(h => (h === null ? null : tenth(h))), estimate: known.length < names.length };
 }
+
+function hours(state, today) {
+  const { listened, months: record = {} } = state, year = yearOfHours(state, +today.slice(0, 4), today);
+  if (!listened || !year) return null;
+  const sum = from => tenth(Object.entries(listened.days).reduce((t, [d, m]) => (d >= from && d <= today ? t + m : t), 0) / 60);
+  const month = today.slice(0, 7);
+  return { week: sum(addDays(today, -6)), month: month in record ? tenth(record[month]) : sum(month + '-01'), year: year.total, since: listened.since };
+}
+
+// Hours for whole months, added up on your own computer from the copy of your data Apple gives you.
+// Only the totals are ever sent. A later copy replaces an earlier one, month by month.
+function fromRecord(payload, state, now) {
+  const p = object(payload, { months: list((v, w) => object(v, { month: match(/^\d{4}-(0[1-9]|1[0-2])$/, 'a month such as 2027-01'), hours: number(0, 744) }, w), 240) }, 'music');
+  const latest = localDate(now + DAY, 'UTC').slice(0, 7);
+  if (p.months.some(m => m.month > latest)) throw new Bad('music.months: a month in the future');
+  return { ...blank, ...state, months: { ...state?.months, ...Object.fromEntries(p.months.map(m => [m.month, m.hours])) } };
+}
+
+const blank = { at: 0, playing: false, recent: [], topArtists: [], links: {} };
 
 // The songs your Apple Music account played last, on any device and streamed or not. Apple gives
 // their order and no times. So a song gets a time only when it's newly at the top since a look
@@ -37,7 +73,7 @@ function fromAccount(payload, state, now) {
   const songs = p.account.slice(0, 10).map((s, i) => ({ ...s, playedAt: i < until ? (recently ? at : null) : old?.songs.find(x => same(x, s))?.playedAt ?? null }));
   // Only the newest is known to have been at the top at that moment.
   songs.forEach((s, i) => { if (i && i < until) s.playedAt = null; });
-  return { at, playing: false, recent: [], topArtists: [], links: {}, ...state, account: { at, songs } };
+  return { ...blank, at, ...state, account: { at, songs } };
 }
 
 /** The account's songs and the phone's own, newest first as far as anyone can tell. */
@@ -58,6 +94,7 @@ export default {
 
   accept(payload, state, { now }) {
     if (payload && typeof payload === 'object' && 'account' in payload) return fromAccount(payload, state, now);
+    if (payload && typeof payload === 'object' && 'months' in payload) return fromRecord(payload, state, now);
     const p = object(payload, {
       at: instant, playing: maybe((v, w) => object(v, song, w)),
       recent: list((v, w) => object(v, { ...song, playedAt: instant }, w), 50),
@@ -72,7 +109,7 @@ export default {
       ...(state?.recent ?? []), // songs outside the library are only seen while they play, so keep them
     ].sort((a, b) => b.playedAt - a.playedAt);
     const recent = heard.filter((r, i) => heard.findIndex(x => same(x, r)) === i).slice(0, 10);
-    return { at, playing: !!p.playing, recent, topArtists: p.topArtists, links: state?.links ?? {}, listened: tally(p.listened, state?.listened, localDate(now + DAY, 'UTC')), ...(state?.account && { account: state.account }) };
+    return { at, playing: !!p.playing, recent, topArtists: p.topArtists, links: state?.links ?? {}, listened: tally(p.listened, state?.listened, localDate(now + DAY, 'UTC')), ...(state?.account && { account: state.account }), ...(state?.months && { months: state.months }) };
   },
 
   due: (state, { now }) => !!state && together(state, now).some(r => r.storeId && !(r.storeId in state.links)),
@@ -93,9 +130,7 @@ export default {
     return { ...state, links };
   },
 
-  year: (state, year, { today }) => (state?.listened ? yearOf(state.listened.days, {
-    year, today, since: state.listened.since, heard: localDate(state.at), round: minutes => Math.round(minutes / 6) / 10,
-  }) : null),
+  year: (state, year, { today }) => yearOfHours(state, year, today),
   block(state, { now, today }) {
     if (!state || now - Math.max(state.at, state.account?.at ?? 0) > 7 * DAY) return null;
     const recent = together(state, now).map(r => ({
@@ -103,6 +138,6 @@ export default {
       artworkUrl: state.links[r.storeId]?.artworkUrl ?? null, url: state.links[r.storeId]?.url ?? null,
     }));
     if (!recent.length) return null;
-    return { nowPlaying: state.playing && now - state.at < 10 * MINUTE, ...recent[0], recent, topArtists: state.topArtists, hours: hours(state.listened, today) };
+    return { nowPlaying: state.playing && now - state.at < 10 * MINUTE, ...recent[0], recent, topArtists: state.topArtists, hours: hours(state, today) };
   },
 };

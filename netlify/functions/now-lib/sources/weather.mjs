@@ -13,7 +13,7 @@ const keyOf = l => `${l.city}|${l.countryCode}`;
 
 export default {
   key: 'weather',
-  due: (state, { now, location }) => !!location && (state?.place?.key !== keyOf(location) || now - state.triedAt > 30 * MINUTE),
+  due: (state, { now, location }) => !!location?.city && (state?.place?.key !== keyOf(location) || now - state.triedAt > 30 * MINUTE),
 
   async refresh(state, ctx) {
     const { location, now } = ctx, key = keyOf(location);
@@ -43,5 +43,5 @@ export default {
   },
 
   block: (state, { now, location }) =>
-    (location && state?.now && state.place.key === keyOf(location) && now - state.at < 3 * HOUR ? state.now : null),
+    (location?.city && state?.now && state.place.key === keyOf(location) && now - state.at < 3 * HOUR ? state.now : null),
 };

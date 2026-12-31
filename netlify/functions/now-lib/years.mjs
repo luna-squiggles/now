@@ -16,6 +16,7 @@ import { MINUTE, addDays, countryName, dayNumber, daysInYear, localDate } from '
 const SEA = 'XZ'; // a day at sea is known, but belongs to no country
 const LONGEST_FILL = 90; // days. Longer than this without a record is a guess.
 const TO_THE_DOOR = 15 * MINUTE; // nobody is in a place until the doors open, so landing just before midnight is the next day
+const LONG_HAUL = 4000; // km between airports, EUROCONTROL's line between medium and long haul
 const STAYED = 30 * MINUTE; // towns seen from a train aren't places you were in
 
 const keyOf = p => `${p.countryCode}|${p.city}`;
@@ -148,7 +149,7 @@ export function yearsBlock(map, flights, today, firstYear, centre = null) {
   return Object.keys(out).length ? out : null;
 }
 
-/** The longest flight, time lost and gained, and the airline and aircraft flown most. */
+/** The long ones, the longest flight, time lost and gained, and the airline and aircraft flown most. */
 function best(flown) {
   const timed = flown.filter(f => typeof f.delayMin === 'number'), add = f => timed.reduce((t, x) => t + Math.max(0, f(x.delayMin)), 0);
   const most = field => {
@@ -157,6 +158,7 @@ function best(flown) {
     return name ? { name, count: some.length } : null;
   };
   return {
+    longHaul: flown.filter(f => f.distanceKm > LONG_HAUL).length,
     longest: flown.reduce((a, b) => (a && a.distanceKm >= b.distanceKm ? a : b), null),
     minutesLate: add(n => n), minutesEarly: add(n => -n), timed: timed.length, topAirline: most('airline'), topAircraft: most('aircraft'),
   };

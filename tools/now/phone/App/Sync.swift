@@ -129,10 +129,12 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
         func needsAll(_ key: String) -> Bool { full || Make.needsAll(sentFrom: saved.string(forKey: key), now: .now, calendar: calendar) }
         let allSteps = needsAll("stepsSentFrom"), allFloors = needsAll("floorsSentFrom")
         var p = Payload()
-        if isOn("location") { p.location = await place() }
+        let here = isOn("location") ? await place() : nil
+        if here?.city != nil { p.location = here }
         if isOn("steps") { p.steps = await steps(allSteps) }
         if isOn("climbed") { p.climbed = await floors(allFloors) }
-        if isOn("music") { p.music = music() }
+        let streamed = await streamed()
+        if isOn("music") { p.music = music((try? streamed?.get()) ?? []) }
         guard !p.isEmpty else { status = "Nothing to send yet. Check that access is allowed in the Settings app."; return }
 
         var r = URLRequest(url: url, timeoutInterval: 20)
@@ -160,7 +162,7 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
                 let report = Make.report(sent: parts.compactMap(\.sent), waiting: parts.filter { $0.sent == nil && isOn($0.key) }.map(\.name)) + " \(time)"
                 status = report
                 let takes = (try? JSONDecoder().decode(Answer.self, from: body))?.takes ?? []
-                let more = [await sendAccount(takes, r), await sendPhotos(takes, r, all: full)].compactMap(\.self)
+                let more = [await sendCountry(here, takes, r), await sendAccount(streamed, takes, r), await sendPhotos(takes, r, all: full)].compactMap(\.self)
                 status = more.isEmpty ? report : report + ". " + more.joined(separator: " ")
             case 401: status = "The site didn't accept that token. Paste it again. \(time)"
             default: status = "The site answered \(code), \(time). " + String(decoding: body.prefix(200), as: UTF8.self)
@@ -177,11 +179,11 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
         } ?? places.location
         guard let l = found, l.timestamp.timeIntervalSinceNow > -6 * 3600, !Make.isFlying(metresPerSecond: l.speed) else { return nil }
         lastPlace = l
-        guard let found = try? await lookUp(l), let country = found.country, let city = found.city else { return nil }
-        return .init(city: city, countryCode: country, timezone: found.zone, at: Make.time(l.timestamp))
+        guard let found = try? await lookUp(l), let country = found.country else { return nil }
+        return .init(city: found.city, countryCode: country, timezone: found.zone, at: Make.time(l.timestamp))
     }
 
-    /// Asks Apple Maps for the city and country. Throws when it's worth asking again later.
+    /// Asks Apple Maps for the town and country. A name finer than a town is dropped here. Throws when it's worth asking again later.
     private func lookUp(_ l: CLLocation) async throws -> PhotoPlaces.Area {
         let nowhere = PhotoPlaces.Area(zone: "UTC")
         guard let ask = MKReverseGeocodingRequest(location: l) else { return nowhere }
@@ -190,7 +192,7 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
             guard let item = try await ask.mapItems.first, let a = item.addressRepresentations, let country = a.region?.identifier else { return nowhere }
             let zone = (item.timeZone ?? .current).identifier
             let city = a.cityName.map { Make.city($0, country: country, zone: zone, address: a.fullAddress(includingRegion: true, singleLine: true) ?? "") }
-            return .init(country: country, city: city.map { String($0.prefix(80)) }, zone: zone)
+            return .init(country: country, city: Towns.town(city, country: country), zone: zone)
         } catch let e as MKError where e.code == .placemarkNotFound { return nowhere }
     }
 
@@ -219,7 +221,7 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
         return days.isEmpty ? nil : (Make.time(now), calendar.timeZone.identifier, days)
     }
 
-    private func music() -> Payload.Music? {
+    private func music(_ streamed: [Track]) -> Payload.Music? {
         guard MPMediaLibrary.authorizationStatus() == .authorized else { return nil }
         func song(_ i: MPMediaItem, played: Date? = nil) -> Payload.Song? {
             guard i.mediaType == .music, let t = i.title, let a = i.artist, !t.isEmpty, !a.isEmpty else { return nil }
@@ -232,7 +234,7 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
         let library = MPMediaQuery.songs().items ?? []
         let recent = library.compactMap { i in i.lastPlayedDate.map { (i, $0) } }.filter { $0.1 <= .now }.sorted { $0.1 > $1.1 }.prefix(10).compactMap { song($0.0, played: $0.1) }
         let top = Make.topArtists(library.map { ($0.artist ?? "", $0.playCount) })
-        return library.isEmpty && playing == nil ? nil : .init(at: Make.time(.now), playing: playing, recent: recent, topArtists: top, listened: listened(library))
+        return library.isEmpty && playing == nil && streamed.isEmpty ? nil : .init(at: Make.time(.now), playing: playing, recent: recent, topArtists: top, listened: listened(library, streamed))
     }
 
     // MARK: Extras: the account's songs, and places from photos
@@ -245,14 +247,33 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
         return (answer as? HTTPURLResponse)?.statusCode == 200
     }
 
-    /// The songs your Apple Music account played last, on any device, in your library or not.
+    /// Somewhere that isn't in the table of towns: the country, and nothing more.
+    private func sendCountry(_ here: Payload.Place?, _ takes: [String], _ r: URLRequest) async -> String? {
+        guard let here, here.city == nil, takes.contains("location.country") else { return nil }
+        return await post(Extras(location: here), like: r) ? "Sent only the country you're in, as this isn't a town the site knows." : nil
+    }
+
+    /// What your Apple Music account played last, on any device, in your library or not. nil when it isn't allowed.
+    private func streamed() async -> Result<[Track], any Error>? {
+        guard isOn("music"), MusicAuthorization.currentStatus == .authorized else { return nil }
+        var all: [Track] = []
+        for offset in [0, 20, 40] { // Apple says neither how many one answer can hold nor how far back it goes
+            var ask = MusicRecentlyPlayedRequest<Track>()
+            (ask.limit, ask.offset) = (20, offset)
+            do {
+                let page = try await ask.response().items
+                all += page.filter { t in !all.contains { $0.id == t.id } } // a song that ends in between moves the pages along
+                if page.count < 20 { break }
+            } catch { if offset == 0 { return .failure(error) } else { break } }
+        }
+        return .success(all)
+    }
+
     /// Returns something to say only when it didn't work.
-    private func sendAccount(_ takes: [String], _ r: URLRequest) async -> String? {
-        guard takes.contains("music.account"), isOn("music"), MusicAuthorization.currentStatus == .authorized else { return nil }
-        var ask = MusicRecentlyPlayedRequest<Track>()
-        ask.limit = 20
+    private func sendAccount(_ streamed: Result<[Track], any Error>?, _ takes: [String], _ r: URLRequest) async -> String? {
+        guard takes.contains("music.account"), let streamed else { return nil }
         do {
-            let songs = try await ask.response().items.compactMap { t -> Payload.Song? in
+            let songs = try streamed.get().prefix(20).compactMap { t -> Payload.Song? in
                 guard case .song(let s) = t, !s.title.isEmpty, !s.artistName.isEmpty else { return nil }
                 let id = s.id.rawValue
                 return .init(track: String(s.title.prefix(200)), artist: String(s.artistName.prefix(200)), album: s.albumTitle.flatMap { $0.isEmpty ? nil : String($0.prefix(200)) },
@@ -272,6 +293,7 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
         guard access == .authorized || access == .limited else { return "Photos aren't allowed. You can change that in the Settings app." }
         let snaps = await Self.snaps(since: Make.photosFrom(.now))
         var known = (try? JSONDecoder().decode(PhotoPlaces.self, from: Data(contentsOf: Self.photoFile))) ?? PhotoPlaces()
+        known.onlyTowns()
         let unknown = known.unknown(snaps), open = UIApplication.shared.applicationState == .active
         var done = 0
         for (square, snap) in unknown.prefix(open ? 45 : 8) {
@@ -311,15 +333,17 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
     }
 
     /// Kept in a file on this phone: song numbers and play counts, no names.
-    private func listened(_ library: [MPMediaItem]) -> Payload.Listened? {
+    private func listened(_ library: [MPMediaItem], _ streamed: [Track]) -> Payload.Listened? {
         let file = URL.applicationSupportDirectory.appending(path: "listening.json")
         let songs = library.map { Listening.Song(id: $0.persistentID, plays: $0.playCount, seconds: $0.playbackDuration, last: $0.lastPlayedDate) }
-        guard !songs.isEmpty else { return nil }
+        let list = streamed.compactMap { t -> Listening.Account.Song? in if case .song(let s) = t { .init(id: s.id.rawValue, seconds: s.duration ?? 0) } else { nil } }
+        guard !songs.isEmpty || !list.isEmpty else { return nil }
         var tally: Listening
         if let old = try? JSONDecoder().decode(Listening.self, from: Data(contentsOf: file)) {
             tally = old
             tally.look(songs, zone: .current, now: .now)
         } else { tally = Listening(first: songs, now: .now) }
+        tally.look(account: list, zone: .current, now: .now)
         do {
             try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
             try JSONEncoder().encode(tally).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])

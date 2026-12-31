@@ -13,7 +13,7 @@ import { CONTRACT, pick } from './contract.mjs';
 import { update } from './store.mjs';
 import { Bad, dayNumber, daysInYear, iso, localDate } from './util.mjs';
 import { dayMap, yearsBlock } from './years.mjs';
-import location, { lastSeen } from './sources/location.mjs';
+import location, { lastSeen, towns } from './sources/location.mjs';
 import days from './sources/days.mjs';
 import steps from './sources/steps.mjs';
 import photos from './sources/photos.mjs';
@@ -31,7 +31,7 @@ import claude from './sources/claude.mjs';
 
 export const SOURCES = [location, days, photos, steps, flights, weather, music, films, meetings, writing, code, tabs, climbed, dictated, claude];
 // Newer things this version accepts, so an up-to-date sender never sends them to an older site.
-const TAKES = ['meetings.months', 'photos', 'music.account'];
+const TAKES = ['meetings.months', 'photos', 'music.account', 'music.months', 'location.country'];
 const MAX_BYTES = 512 * 1024;
 
 /** The time zone the page counts days in: wherever the phone last was, else the last landing. */
@@ -56,6 +56,7 @@ const needs = (s, state, ctx) => s.due(state, ctx) || !!(s.version && state && s
 export async function build({ store, now, env, fetch, config }) {
   const states = await readAll(store);
   states.flights = serving(states.flights);
+  states.location = towns(states.location);
   const today = localDate(now, homeZone(states, env));
   const firstYear = config.firstYear ?? +today.slice(0, 4);
   const ctx = { now, env, fetch, today, firstYear, states };
@@ -89,7 +90,9 @@ export async function build({ store, now, env, fetch, config }) {
   for (let y = firstYear; y <= +today.slice(0, 4); y++) {
     const totals = {};
     for (const s of SOURCES) if (s.year && shows(s.key)) totals[s.key] = await quietly(`${s.key} ${y}`, () => s.year(states[s.key], y, ctx));
-    if (!out.years?.[y] && !Object.values(totals).some(Boolean)) continue;
+    // The new year is there from its first minute, with nothing in it yet, once an earlier one is.
+    const begun = y === +today.slice(0, 4) && out.years;
+    if (!out.years?.[y] && !Object.values(totals).some(Boolean) && !begun) continue;
     const length = daysInYear(y), blank = { daysElapsed: Math.min(length, dayNumber(today) - dayNumber(`${y}-01-01`) + 1), daysInYear: length, countries: [], timeline: [] };
     (out.years ??= {})[y] = { ...blank, ...out.years?.[y], totals };
   }
