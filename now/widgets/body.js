@@ -93,7 +93,7 @@
       const months = T ? monthsOf(T).filter(v => v > 0) : [], art = S?.art ? now.photo(S.art) : null, pic = el('div', 'disc'), wide = c.w > 1;
       c.paint(p => { const b = now.boxOf(pic); if (!wide) return rising(p, b, months, art); const R = Math.min(b.w, b.h) / 2; record(p, b.x + b.w - R, b.y + b.h / 2, R, months, art); });
       const names = (a, n) => el('ol', 'names', ...fits(a.slice(0, n), wide ? 17 : 13, n + 1).map(t => el('li', '', t)));
-      const words = T ? stat('Music', n0(T.total), null, Math.round(T.total) === 1 ? 'hour' : 'hours') : artists.length ? el('div', 'stat', el('p', 'label', 'All-time top artists'), names(artists, wide ? 3 : 2)) : el('div', 'stat', el('p', 'label', 'Last played'), el('p', 'names', now.linked(S.title, S.href)), S.by ? el('p', 'line', S.by) : null);
+      const words = T ? stat('Music', n0(T.total), null, Math.round(T.total) === 1 ? 'hour' : 'hours') : artists.length ? el('div', 'stat', el('p', 'label', 'Top artists'), names(artists, wide ? 3 : 2)) : el('div', 'stat', el('p', 'label', 'Last played'), el('p', 'names', now.linked(S.title, S.href)), S.by ? el('p', 'line', S.by) : null);
       return [words, pic];
     },
     css: `.w-music .disc{flex:1;min-height:0;min-width:0;align-self:stretch}.w-music .names{font:500 1.35em/1.22 var(--serif);margin:5px 0 3px}.w-music[data-size="2x1"]{flex-direction:row}.w-music[data-size="2x1"] .names{max-width:11em}`,

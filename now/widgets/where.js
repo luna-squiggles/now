@@ -1,9 +1,10 @@
 /* Countries and cities. How to write a widget is at the top of travel.js
 
-   COUNTRIES  One piece of glass, as wide as the grid, with a block for each stay in the order they happened, so a country comes back every time I did. Every block starts with
-              room for its words, and the more days the wider, so a longer stay is always wider and equal ones are equal. It isn't strict proportion, or a day anywhere would be
-              a hairline. If they don't fit side by side they carry on in a second row, and so on, and every row is full.
-              On a phone, where a row only has two or three, that only holds along each row.
+   COUNTRIES  The year as one long strip of glass, with a line drawn along it from the first stay to the last, so a country comes back every time I did. The line draws something
+              from each place as it goes: they're in places.js. Coming back gets the country's next drawing, and a long stay has room for more than one.
+              The more days the wider, so a longer stay is never narrower than a shorter one. It isn't strict proportion, or a day anywhere would be a hairline.
+              If they don't fit side by side they carry on in another row, and there it only holds along each row. The line goes back round the outside to the start of the next
+              one, and nothing else joins two rows, since only stays that followed each other may touch.
    COLOURS    The palette's own, by the order I first went to each country, over every year, so they never change. */
 (window.NOW ||= []).push(now => {
   const { el, str, list, and, isDay, stat, n0, niceDay, many, the } = now, { min, max, floor, ceil, round, hypot, sqrt } = Math;
@@ -34,29 +35,56 @@
   const plain = () => hex(mix(rgb(now.inks.paper), rgb(now.inks.ink), .1)), colour = n => { const c = colours(); return hex(c[n % c.length].c); };
 
   /* ---------- Sizing ---------- */
-  const pen = document.createElement('canvas').getContext('2d'), long = (t, f) => { pen.font = f; return pen.measureText(t).width; }, SANS = '"Familjen Grotesk", system-ui, sans-serif';
-  /* The words are the same size as in any other widget. tall is how high the name and number stand, and need is the shortest a block can be */
-  const scale = n => { const { type } = now.cellsOf(n), z = type === 'roomy' ? { n: 72, sub: 19, pad: 26 } : type === 'tiny' ? { n: 30, sub: 13, pad: 12 } : type === 'tight' ? { n: 36, sub: 14, pad: 15 } : { n: 46, sub: 16, pad: 19 }, tall = z.n + z.sub * 1.2 + (type === 'tiny' ? 3 : 5); return { ...z, tall, need: tall + min(z.pad, 13) * 1.55 }; };
-  const least = (g, z) => ceil(max(long(n0(g.days), `500 ${z.n}px Sentient`) + long(g.days === 1 ? '\u00a0day' : '\u00a0days', `500 ${z.n / 2}px Sentient`) + 4, long(g.name, `600 ${z.sub}px ${SANS}`)) + 2 * z.pad + 1);
-  const seam = h => h > 108 ? 7 : 6; // the gap that a join crosses
-  /* Room for the words, and never less than a shorter stay has */
-  const floors = (G, z) => { const w = G.map(g => least(g, z)); return G.map(g => max(...G.map((o, i) => o.days <= g.days ? w[i] : 0))); };
-  const sum = a => a.reduce((x, y) => x + y, 0);
-  function rowsOf(G, W, H, n) {
-    const z = scale(n), F = floors(G, z), D = G.map(g => g.days), cut = (w, breaks) => { const rows = []; [0, ...breaks].forEach((a, i, b) => rows.push(G.slice(a, b[i + 1]).map((g, j) => ({ g, w: w[a + j] })))); return rows; };
-    for (let R = 1; R <= 14; R++) {
-      const s = seam(H / R), h = (H - (R - 1) * s) / R; if (h < z.need && R > 1) break; const wide = n => W - (n - 1) * s; let rows = null;
-      if (R === 1) { const free = wide(G.length) - sum(F); if (free >= 0) rows = cut(F.map((f, i) => f + free * D[i] / sum(D)), []); }
-      /* Two rows: a width is its room and then k times days to the power of p. For each place to break the line there's one k and p that fill both rows, and the best is the nearest to a plain half */
-      else if (R === 2) { let best = null; for (let b = 1; b < G.length; b++) { const A = wide(b) - sum(F.slice(0, b)), B = wide(G.length - b) - sum(F.slice(b)); if (A < 0 || B < 0) continue; const off = p => { const q = D.map(d => d ** p), a = sum(q.slice(0, b)), t = sum(q); return a / t - A / (A + B); }; let lo = .1, hi = 1.3; if (off(lo) * off(hi) > 0) continue; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (off(lo) * off(m) <= 0) hi = m; else lo = m; } if (!best || Math.abs(lo - .5) < Math.abs(best.p - .5)) best = { b, p: lo, k: (A + B) / sum(D.map(d => d ** lo)) }; } if (best) rows = cut(F.map((f, i) => f + best.k * D[i] ** best.p), [best.b]); }
-      if (!rows && R > 1) rows = each(G, R, W, s, z); if (rows) return { h, s, z, rows };
+  const pen = document.createElement('canvas').getContext('2d'), long = (t, f) => { pen.font = f; return pen.measureText(t).width; }, SANS = '"Familjen Grotesk", system-ui, sans-serif', sum = a => a.reduce((x, y) => x + y, 0);
+  /* n and sub are the sizes of the number and the name, pad is what's left above them, side what's clear either side, and apart the least there can be from one stay's words to the next's.
+     A few stays have the same words as any other widget. A lot have smaller ones. draw() sets them, so there's one place to change them */
+  const scale = (cols, many) => { const { type } = now.cellsOf(cols), z = many ? { roomy: { n: 46, sub: 18, pad: 22, side: 9 }, tight: { n: 28, sub: 13, pad: 14, side: 6 }, tiny: { n: 23, sub: 12, pad: 11, side: 5 } }[type] || { n: 34, sub: 15, pad: 17, side: 7 } : { roomy: { n: 72, sub: 19, pad: 26 }, tight: { n: 36, sub: 14, pad: 15 }, tiny: { n: 30, sub: 13, pad: 12 } }[type] || { n: 46, sub: 16, pad: 19 }; return { side: z.pad, apart: 14, ...z, tall: z.n + z.sub * 1.2 + 4 }; };
+  const words = (g, z, most = 1e4) => ceil(max(long(n0(g.days), `500 ${z.n}px Sentient`) + long(g.days === 1 ? '\u00a0day' : '\u00a0days', `500 ${z.n / 2}px Sentient`) + 3, min(most, long(g.name, `600 ${z.sub}px ${SANS}`)))), least = (g, z, most) => words(g, z, most) + 2 * z.side;
+  const NECK = 12, DIP = 6, LANE = 16, ROUND = 11; // how wide and deep the glass dips between two stays, the space between two rows, and what the line needs to get round the end of one
+  const wideEnough = (G, z, most) => { const w = G.map(g => least(g, z, most)); return G.map(g => max(...G.map((o, i) => o.days <= g.days ? w[i] : 0))); }; // room for the words, and never less than a shorter stay has
+  /* As few rows as will hold them, each { x, w, g } across W. small: rather than nothing, let the drawings be small */
+  function rowsOf(G, W, H, z, small) {
+    const D = G.map(g => sqrt(g.days));
+    for (let R = 1; R <= 24; R++) {
+      const h = (H - (R - 1) * LANE) / R; if (R > 1 && h < z.pad + z.tall + (small ? 40 : 82)) return null; let rows = null;
+      if (R === 1) { const name = max(...G.map(g => long(g.name, `600 ${z.sub}px ${SANS}`))); let tight = null;
+        /* One long name would make every longer stay as wide as itself. If that leaves nothing over it can have a little less than its due: the words beside it make room */
+        for (const k of small ? [1, .97, .94, .91, .88, .84, .8] : [1, .97, .94]) { const F = wideEnough(G, z, name * k), free = W - sum(F); if (free < 0) continue; tight = F.map((f, i) => f + free * D[i] / sum(D)); if (free > W * .04) break; if (!small) tight = null; }
+        if (tight) rows = [G.map((g, i) => ({ g, w: tight[i] }))]; }
+      else rows = lines(G, R, W - 2 * ROUND, z);
+      if (!rows) continue; const n = rows.length - 1;
+      return { h, rows: rows.map((row, j) => { const from = n && j ? ROUND : 0, to = W - (n && j < n ? ROUND : 0), k = (to - from) / sum(row.map(b => b.w)); let x = from; return row.map(b => { const o = { ...b, x, w: b.w * k, y: j * (h + LANE), h }; x += o.w; return o; }); }) };
     }
     return null;
   }
-  /* More rows than that: broken like lines of text, as evenly as they go, and every row filled by itself */
-  function each(G, R, W, s, z) {
-    const w = G.map(g => least(g, z)), n = G.length, memo = new Map(); const go = (i, r) => { if (i === n) return r === R ? { c: 0, b: [] } : null; if (r === R) return null; const k = i * 99 + r; if (memo.has(k)) return memo.get(k); let best = null, t = -s; for (let j = i; j < n; j++) { t += w[j] + s; if (t > W) break; const q = go(j + 1, r + 1); if (q) { const c = q.c + (j - i + 1 - n / R) ** 2 + ((W - t) / W) ** 2; if (!best || c < best.c) best = { c, b: [i, ...q.b] }; } } memo.set(k, best); return best; };
-    const best = go(0, 0); if (!best) return null; return best.b.map((a, i) => { const row = G.slice(a, best.b[i + 1]), f = row.map(g => max(...row.map(o => o.days <= g.days ? least(o, z) : 0))), free = W - (row.length - 1) * s - sum(f), F = free >= 0 ? f : row.map(g => least(g, z)), left = W - (row.length - 1) * s - sum(F), q = row.map(g => sqrt(g.days)); return row.map((g, j) => ({ g, w: F[j] + left * q[j] / sum(q) })); });
+  /* Broken like lines of text, as evenly as they go, and every row filled by itself */
+  function lines(G, R, W, z) {
+    const w = G.map(g => least(g, z)), n = G.length, memo = new Map(); const go = (i, r) => { if (i === n) return r === R ? { c: 0, b: [] } : null; if (r === R) return null; const k = i * 99 + r; if (memo.has(k)) return memo.get(k); let best = null, t = 0; for (let j = i; j < n; j++) { t += w[j]; if (t > W) break; const q = go(j + 1, r + 1); if (q) { const c = q.c + ((W - t) / W) ** 2 + .04 * (j - i + 1 - n / R) ** 2; if (!best || c < best.c) best = { c, b: [i, ...q.b] }; } } memo.set(k, best); return best; };
+    const best = go(0, 0); if (!best) return null; return best.b.map((a, i) => { const row = G.slice(a, best.b[i + 1]), f = wideEnough(row, z), F = sum(f) <= W ? f : row.map(g => least(g, z)), left = W - sum(F), q = row.map(g => sqrt(g.days)); return row.map((g, j) => ({ g, w: F[j] + left * q[j] / sum(q) })); });
+  }
+
+  /* ---------- The line ---------- */
+  function drawLine(p, q, P, z, nth) {
+    const seen = new Map(), left = new Map(), spots = [], line = new Path2D(), shade = new Path2D(), solid = new Path2D(), way = new Path2D(), n = P.rows.length - 1, ground = y => q.y + y + P.h - max(13, P.h * .09), C = 8, L = q.x + 2.5, E = q.x + q.w - 2.5;
+    for (const b of P.rows.flat()) left.set(b.g.code, (left.get(b.g.code) || 0) + 1);
+    P.rows.forEach((row, j) => {
+      const { y } = row[0], G = ground(y), tall = G - (q.y + y + z.pad + z.tall + 9), last = row.at(-1), end = q.x + last.x + last.w; if (!j) way.moveTo(q.x + 14, G);
+      for (const b of row) {
+        /* About the same size as each other whatever their shape. A longer stay has as many as there's room for, the one seen longest ago first, but leaves enough for the times still to come */
+        const head = b === row[0] ? 13 : 7, room = b.w - head - (b === last ? 13 : 7), all = now.places(b.g.code, nth.get(b.g.code)), turn = seen.get(b.g.code) || [], picks = [], most = tall < 42 || b.g.days < 3 ? 1 : 5; seen.set(b.g.code, turn); left.set(b.g.code, left.get(b.g.code) - 1); let took = 0;
+        for (const d of all.slice().sort((a, c) => turn.lastIndexOf(a) - turn.lastIndexOf(c))) { if (picks.length === most || (picks.length && all.length - new Set(turn).size <= left.get(b.g.code))) break; const s = min(tall / 104, room / d.w), w = d.w * s; if (picks.length && (took + w + 10 > room || turn.includes(d))) continue; picks.push({ d, s, w }); turn.push(d); took += w + (picks.length > 1 ? 10 : 0); }
+        const air = min(26, (room - took) / picks.length); let x = q.x + b.x + head + (room - took - air * (picks.length - 1)) / 2;
+        for (const { d, s, w } of picks) {
+          const Y = G - 100 * s, M = new DOMMatrix([s, 0, 0, s, x, Y]), own = new Path2D(d.d); way.lineTo(x, G); line.addPath(own, M); shade.addPath(d.f ? new Path2D(d.f) : own, new DOMMatrix([s, 0, 0, s, x + 2, Y + 1.5])); if (d.b) solid.addPath(new Path2D(d.b), M);
+          for (const [a, c, r, other] of d.s || []) spots.push([other ? now.SKY : now.SUN, x + a * s, Y + c * s, r * s]); way.moveTo(x + w, G); x += w + 10 + air;
+        }
+      }
+      if (j === n) { way.lineTo(end - 14, G); return; }
+      /* Out at the end of the row, back along the paper, and in at the start of the next */
+      const mid = q.y + y + P.h + LANE / 2, low = ground(P.rows[j + 1][0].y), turn = (a, b, c, d) => way.quadraticCurveTo(a, b, c, d); way.lineTo(E - C, G); turn(E, G, E, G + C); way.lineTo(E, mid - C); turn(E, mid, E - C, mid); way.lineTo(L + C, mid); turn(L, mid, L, mid + C); way.lineTo(L, low - C); turn(L, low, L + C, low);
+    });
+    line.addPath(way); for (const s of spots) p.disc(...s, 1);
+    p.ink(now.mark, .3).fill(shade, 'evenodd'); p.ink(now.mark, 1).fill(solid); const g = p.ink(now.mark, 1); g.lineWidth = P.h < 112 ? 2 : z.sub > 15 ? 3.2 : 2.6; g.lineCap = g.lineJoin = 'round'; g.stroke(line);
   }
 
   /* ---------- Countries ---------- */
@@ -71,28 +99,28 @@
     }
     return out.length ? out : Y.countries.map(c => ({ code: c.code, name: SHORT[c.code] || c.name, days: c.days, cities: c.cities }));
   }
-  const css = `.tile.w-countries{display:block;padding:0}.w-countries li{position:absolute;white-space:nowrap}`;
+  const css = `.tile.w-countries{display:block;padding:0}.w-countries li{position:absolute;white-space:nowrap}.w-countries .label{font-size:var(--name)}.w-countries .value{font-size:var(--n);margin:4px 0 0}`;
   now.widgets(c => {
-    if (!c.Y?.elapsed || !c.Y.countries.length) return []; const G = stays(c.Y);
-    /* With a few stays it's shorter than the grid, so that others fit beside it. With a lot, it's as many cells high as they need */
-    const sizes = { any: ['fullx1'] }; for (const n of [2, 4, 6, 8]) { if (G.length < 2) { sizes[n] = ['1x1', '2x1']; continue; } const { cell, row, gap } = now.cellsOf(n), fits = (k, t) => rowsOf(G, k * cell + (k - 1) * gap, t * row + (t - 1) * gap, n), out = []; for (let k = max(2, G.length); k < n; k++) if (fits(k, 1)?.rows.length === 1) out.push(`${k}x1`); let t = 1; while (t < 6 && !fits(n, t)) t++; sizes[n] = [...out, `fullx${t}`]; }
+    if (!c.Y?.elapsed || !c.Y.countries.length) return []; const G = stays(c.Y), MOST = 12, sizeFor = cols => scale(cols, G.length > 3);
+    /* With a few stays it's shorter than the grid, so that others fit beside it. With a lot, it's as many cells high as they need. On a phone there's no end to the page, so there it's taller before the drawings get small */
+    const sizes = { any: ['fullx1'] }; for (const n of [2, 4, 6, 8]) { if (G.length < 2) { sizes[n] = ['1x1', '2x1']; continue; } const { cell, row, gap } = now.cellsOf(n), z = sizeFor(n), fits = (k, t) => rowsOf(G, k * cell + (k - 1) * gap, t * row + (t - 1) * gap, z, n > 2), out = []; for (let k = max(2, G.length); k < n; k++) if (fits(k, 1)?.rows.length === 1) out.push(`${k}x1`); let t = 1; while (t < MOST && !fits(n, t)) t++; sizes[n] = [...out, `fullx${t}`]; }
     return [{
       id: 'countries', shows: 'countries', css, sizes, read: () => G,
       draw(G, c) {
-        const nth = order(), box = el('div'), ol = el('ol'), items = new Map(G.map(g => { const e = el('li', '', stat(g.name, n0(g.days), and(g.cities) || ' ', g.days === 1 ? 'day' : 'days')); if (g.from) e.append(el('p', 'sr', g.from === g.to ? niceDay(g.from) : `${niceDay(g.from)} to ${niceDay(g.to)}`)); ol.append(e); return [g, { e, at: e.querySelector('.line') }]; }));
-        box.append(ol, el('p', 'sr', `In all: ${and(c.Y.countries.map(q => `${many(q.days, 'day')} in ${the(q.name)}`))}`));
+        const nth = order(), z = sizeFor(c.cols), box = el('div'), ol = el('ol'), items = new Map(G.map(g => { const e = el('li', '', stat(g.name, n0(g.days), null, g.days === 1 ? 'day' : 'days')); if (g.from) e.append(el('p', 'sr', `${g.from === g.to ? niceDay(g.from) : `${niceDay(g.from)} to ${niceDay(g.to)}`}${g.cities.length ? `: ${and(g.cities)}` : ''}`)); ol.append(e); return [g, e]; }));
+        box.style.setProperty('--n', z.n + 'px'); box.style.setProperty('--name', z.sub + 'px'); box.append(ol, el('p', 'sr', `In all: ${and(c.Y.countries.map(q => `${many(q.days, 'day')} in ${the(q.name)}`))}`));
+        const plan = q => rowsOf(G, q.w, q.h, z, c.cols > 2) || rowsOf(G, q.w, q.h, z, true) || { h: q.h, rows: [G.map((g, i) => ({ g, x: i * q.w / G.length, w: q.w / G.length, y: 0, h: q.h }))] };
+        c.paint((p, q) => drawLine(p, q, plan(q), z, nth));
         c.glass(q => {
-          const P = rowsOf(G, q.w, q.h, c.cols) || { h: q.h, s: 6, z: scale(c.cols), rows: [G.map(g => ({ g, w: (q.w - 6 * (G.length - 1)) / G.length }))] }, z = P.z, blocks = [], joins = [], rows = [], r = G.length > 1 ? min(P.h * .27, 44) : q.r;
-          P.rows.forEach((row, j) => { let x = 0; const y = j * (P.h + P.s), here = row.map(({ g, w }) => { const b = { x, y, w, h: P.h, r: min(r, w * .42), tint: colour(nth.get(g.code)), g }; x += w + P.s; return b; }); rows.push(here); blocks.push(...here);
-            here.slice(1).forEach((b, i) => { const a = here[i]; joins.push({ x: a.x + a.w - r, y: y + P.h * .2, w: P.s + 2 * r, h: P.h * .64, r: 1 }); }); });
-          /* Rows are joined once each, always at the same place */
-          rows.slice(1).forEach((low, j) => { const a = rows[j][0], w = min(a.w, low[0].w) * .4; joins.push({ x: r, y: a.y + a.h - r, w, h: P.s + 2 * r, r: 1 }); });
-          /* The words sit in the middle of a low block, and where they do in any other widget in a tall one. Cities are only there if a whole row of them has room to spare */
-          for (const row of rows) {
-            const own = row.map(b => ({ b, ...items.get(b.g) })), line = z.sub * 1.2 + 4, roomFor = P.h - z.tall - line >= 2 * z.pad; for (const { b, e, at } of own) { at.hidden = false; const p = blocks.length < 2 ? z.pad : Math.min(max(z.pad, (P.h - z.tall) / 2), z.pad * 1.35); Object.assign(e.style, { left: b.x + min(p, max(z.pad, (b.w - least(b.g, z)) / 2 + z.pad)) + 'px', top: b.y + (P.h - z.tall < 3.2 * z.pad ? (P.h - z.tall) / 2 : p) + 'px' }); }
-            const all = roomFor && own.every(({ b, at }) => b.g.cities.length && at.scrollWidth <= b.w - 2 * z.pad); for (const { at } of own) at.hidden = !all;
+          const P = plan(q);
+          for (const row of P.rows) {
+            /* On the left of their stay, and moved along a little where two stays' words would come too close */
+            const at = row.map(b => { const w = words(b.g, z); return { b, w, x: b.x + (b === row[0] ? z.pad : max(min(z.pad, (b.w - w) / 2), min(z.side + 1, (b.w - w) / 2))) }; }), from = at[0].x, end = row.at(-1).x + row.at(-1).w - min(z.pad, 13);
+            for (let i = 0; i < 60; i++) { at.slice(1).forEach((s, j) => { const a = at[j], over = a.x + a.w + z.apart - s.x; if (over > 0) { a.x -= over / 2; s.x += over / 2; } }); at[0].x = max(at[0].x, from); at.at(-1).x = min(at.at(-1).x, end - at.at(-1).w); }
+            for (const { b, x } of at) Object.assign(items.get(b.g).style, { left: x + 'px', top: b.y + z.pad + 'px' });
           }
-          return { blocks, joins, soft: 12 };
+          /* One strip for each row, a little lower than its stays, so the edge dips where one gives way to the next and the two colours run together there */
+          return { soft: 14, pieces: P.rows.map(row => { const [a] = row, e = row.at(-1), one = row.length < 2, r = min(q.r, P.h / 2); return { blocks: row.map(b => { const l = b === a ? 0 : NECK / 2, w = b.w - l - (b === e ? 0 : NECK / 2); return { x: b.x + l, y: b.y, w, h: b.h, r, tint: colour(nth.get(b.g.code)) }; }), joins: one ? [] : [{ x: a.x + DIP, y: a.y + DIP, w: e.x + e.w - a.x - 2 * DIP, h: P.h - 2 * DIP, r: r - 4 }] }; }) };
         });
         return box;
       },

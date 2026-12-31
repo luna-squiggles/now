@@ -47,7 +47,6 @@
    and in draw() only:
      c.size, c.w, c.h, c.cols, c.phone     '2x1', 2, 1, 6, false
      c.paint(fn)   print something. c.glass(fn)   cut the glass to another shape
-     c.over((put, q) => put(x, y, w, h, radius, strength))   small crisp shapes in the dark ink, on top of the glass like the words. strength is 0 to 1
 
    PAINT. fn(p, q): q is the widget's box {x, y, w, h} in page pixels, so draw from q.x, q.y. It's clipped to the widget. To print beside
    an element of your own, use now.boxOf(element) for its box. Ink goes under the glass, which bends it near the edges.

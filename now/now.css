@@ -9,21 +9,23 @@
 *{box-sizing:border-box;margin:0;padding:0}
 [hidden]{display:none!important}
 html{background:var(--paper);-webkit-text-size-adjust:100%}
-body{color:var(--ink);font:600 17px/1.32 "Familjen Grotesk",system-ui,sans-serif;overflow-x:hidden}
-/* The page is a sheet with round corners at the bottom. The foot is flat colour, stuck in place beneath it, so scrolling past the end lifts the sheet off. */
-#sheet{position:relative;z-index:1;overflow:clip;border-radius:0 0 56px 56px;background:var(--paper)}
-#end{position:sticky;bottom:var(--sink,0px);z-index:0;background:var(--foot,var(--land));padding:84px var(--edge) 40px;display:flex;flex-direction:column;gap:44px}
+body{position:relative;color:var(--ink);font:600 17px/1.32 "Familjen Grotesk",system-ui,sans-serif;overflow-x:hidden}
+/* The page is a sheet, and the foot is flat colour, stuck in place beneath it, so scrolling past the end lifts the sheet off. */
+#sheet{position:relative;z-index:1;overflow:clip;background:var(--paper)}
+#end{position:sticky;bottom:var(--sink,0px);z-index:0;background:var(--foot,var(--land));padding:64px var(--edge) 40px;display:flex;flex-direction:column;gap:30px}
 /* The colour carries on up behind the sheet, so its round corners always have it behind them */
 #end:empty{display:none}
-#end::before{content:"";position:absolute;inset:auto 0 100%;height:50vh;background:inherit;pointer-events:none}html.ended{background:var(--foot,var(--land))}
-/* Waiting behind the sheet, out of the scroll. The bounce at the bottom is now.js's, so the browser's is off there */
-.closed #end{position:fixed;inset:auto 0 0}html.ended.closed{overscroll-behavior-y:none}
-/* The page rests on the opening or on the grid, never between them. now.js says when */
-.snap{scroll-snap-type:y mandatory}.first,.rest{scroll-snap-align:start;scroll-snap-stop:always}#data:focus{outline:none}
-html:not(.one) #page:has(.rest){padding-bottom:0}.rest:has(.map){padding-bottom:72px}
+#end::before{content:"";position:absolute;inset:auto 0 100%;height:50vh;background:inherit;pointer-events:none}html.open{background:var(--foot,var(--land))}
+/* Waiting behind the sheet, out of the scroll. The bounce at the bottom is now.js's. Safari colours its bars from anything pinned and coloured, even behind the sheet, and then keeps
+   the colour. So here the foot isn't pinned, and once it's open and pinned the colour is the page's, not its own */
+.closed #end{position:absolute;inset:auto 0 0}html:not(.ended) #end{opacity:0}html.open #end{background:none}
+#data:focus{outline:none}
+html:not(.one) #page:has(.rest){padding-bottom:0}.rest .map{padding-bottom:72px}
+/* At home the map has a window to itself, in the middle of it */
+@media(min-width:620px){.rest .numbers+.map{min-height:100svh;padding-block:0;display:grid;align-content:center}}
 #end a:focus-visible{outline-color:var(--ink)}
-.credits{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:26px var(--gap)}.credits dt{font:500 22px/1.2 var(--serif);margin-bottom:4px}.credits a{display:inline-block;padding:3px 0}
-.last{display:flex;flex-wrap:wrap;gap:6px 32px;margin-top:auto}
+.bye{font:500 min(10.4vw,164px)/.96 var(--serif);letter-spacing:-.02em;overflow-wrap:anywhere}.mine{display:flex;flex-wrap:wrap;gap:4px 34px;font:500 30px/1.2 var(--serif)}.mine a{padding:5px 0}
+.credits{max-width:1040px;line-height:1.5}.credits a{white-space:nowrap}#end a{text-decoration-thickness:1.5px;text-underline-offset:.16em}
 #print{position:absolute;left:0;top:0;pointer-events:none}
 #page{position:relative;padding-bottom:72px}
 /* The press prints the words, so these are here to select, search and read aloud */
@@ -39,6 +41,7 @@ section{padding-inline:var(--edge)}
 
 .first{position:relative;height:100svh;min-height:470px;padding-block:34px var(--edge);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));column-gap:var(--gap);grid-template-rows:auto 1fr}
 .first h1{grid-column:1/4}.place{position:absolute;left:0;top:0}.place span{position:absolute;white-space:nowrap}
+.first.line>h1,.first.line>.now{grid-area:1/1/2/-1}.first.line>.now{white-space:nowrap;justify-self:end}
 .now{grid-column:4;font:500 30px/1.12 var(--serif);text-align:right;text-wrap:balance}
 /* Two rows shared by all the cubes, so their numbers stand on one line */
 .cubes{grid-column:1/-1;align-self:end;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:var(--gap)}
@@ -65,12 +68,12 @@ section{padding-inline:var(--edge)}
 .flat .glass{background:linear-gradient(160deg,color-mix(in srgb,var(--paper) 50%,transparent),color-mix(in srgb,var(--glass) 30%,transparent) 40%,color-mix(in srgb,var(--paper) 72%,transparent));border:2px solid color-mix(in srgb,#fff 80%,transparent)}.flat.stained .glass{background:linear-gradient(160deg,color-mix(in srgb,#fff 32%,transparent),transparent 45%)}.flat .glass.shaped{background:none;border-color:transparent}
 
 @media(max-height:780px) and (min-width:1080px){.first .cubes{--tall:min(43svh,(100vw - 2*var(--edge) - 3*var(--gap))/4*1.1)}.first .cube .big{font-size:60px}.first .song .big{font-size:28px}.first .long .big{font-size:22px}}
-@media(max-width:1079px){:root{--edge:32px;--gap:18px;--pad:22px;--round:36px}.big{font-size:60px}.numbers+.map{padding-top:64px}.credits{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1079px){:root{--edge:32px;--gap:18px;--pad:22px;--round:36px}.big{font-size:60px}.numbers+.map{padding-top:64px}}
 @media(max-width:1079px) and (orientation:portrait){.first h1,.now{grid-column:1/-1}.first .now{order:1;margin-top:18px;text-align:left}.first{display:flex;flex-direction:column}.first .cubes{margin-top:auto;align-self:stretch}.first .cubes{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:1.5fr auto auto 1fr auto auto;--tall:min(56svh,720px)}.first .cubes[data-n="1"],.first .cubes[data-n="2"]{grid-template-rows:1fr auto auto;--tall:min(22svh,300px)}.first .cubes[data-n="3"] .cube:last-child{grid-column:1/-1}.first .cubes[data-n="1"]{grid-template-columns:1fr}}
 @media(max-width:619px){:root{--edge:16px;--gap:12px;--pad:16px;--round:26px}body{font-size:16px}h1,h2,h3{font-size:24px}.first{padding-block:18px 16px;min-height:0}.first .now{font-size:19px;margin-top:12px}.big{font-size:44px}.cube{row-gap:2px}.song .big{font-size:22px}.long .big{font-size:17px}
 .first .cubes{--tall:min(49svh,100vw + 6px);grid-template-rows:1.3fr auto auto 1fr auto auto}.first .cubes[data-n="1"],.first .cubes[data-n="2"]{grid-template-rows:1fr auto auto;--tall:min(24svh,(100vw - 44px)/2)}.numbers+.map{padding-top:54px}.numbers .top{margin-bottom:18px}.top :is(h1,h2){font-size:min(23px,6vw)}.top{gap:12px}.years{font-size:18px}
-#sheet{border-radius:0 0 34px 34px}#end{padding-block:56px 22px;gap:18px}#end h2{font-size:22px}.credits{grid-template-columns:1fr;gap:0}.credits div{display:flex;gap:0 14px;align-items:baseline;line-height:30px}.credits dt{flex:0 0 112px;font-size:17px;line-height:30px;margin:0}.credits a{padding:0}.last{gap:0 18px}
-.chartmap{height:min(100vw,66svh)}.map.empty .chartmap{height:56vw}.tag{font-size:15px;line-height:18px}
+#end{padding-block:40px 24px;gap:22px}.bye{font-size:17vw}.mine{font-size:23px;gap:2px 22px}
+.chartmap{height:min(100vw,66svh)}.map.empty .chartmap{height:56vw}.tag{font-size:14px;line-height:16px}
 .numbers{--snug:10px}.tile{border-radius:20px}}
 /* Larger and smaller cells */
 .roomy .tile{padding:26px;font-size:19px;gap:14px}.roomy .value{font-size:72px}
@@ -81,3 +84,4 @@ section{padding-inline:var(--edge)}
 @media(forced-colors:active){#page,#end{color:CanvasText!important}#print{display:none}}
 
 @media(min-width:1080px) and (max-width:1279px){:root{--edge:32px}}
+@media(max-width:619px){.map .chartmap{height:72vw}.rest .numbers+.map{padding-block:20px 28px}}

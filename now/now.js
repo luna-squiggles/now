@@ -19,7 +19,7 @@ const config = {
   cubes: ['flight', 'location', 'weather', 'steps', 'countries', 'cities', 'days', 'flights', 'music', 'films', 'meetings', 'writing', 'code', 'tabs', 'climbed', 'dictated', 'claude'],
   blogHosts: [], // where links to blog posts may go, such as "blog.example.com"
   /* The credits at the foot of the page. Each is shown only while its data is. Open-Meteo's licence needs its links kept.
-     "profiles" in config.json points a credit at your own page instead, e.g. {"films": "https://letterboxd.com/you/"}. */
+     "profiles" in config.json has your own pages, and those are the big links, e.g. {"films": "https://letterboxd.com/you/"}. */
   sources: [
     { for: 'weather', what: 'Weather', links: [['Open-Meteo', 'https://open-meteo.com/'], ['CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/']] },
     { for: 'flights', what: 'Flights', links: [['Flighty', 'https://flighty.com/']] },
@@ -241,9 +241,7 @@ function type(p, R) {
     for (const m of n.data.matchAll(/\S+/g)) put(m.index, m.index + m[0].length);
   }
 }
-/* Flat tints of the dark ink, laid on top of the glass with the words */
-let tops = []; const tint = x => (a, b, w, h, r, t) => { const v = Math.round(255 * t); x.fillStyle = `rgb(0,${v},${v})`; x.beginPath(); x.roundRect(a, b, w, h, r); x.fill(); };
-const draw = r => { const a = new Plate(r, press.k), b = new Plate(r, press.k); for (const f of paints) f(a); b.x.globalCompositeOperation = 'lighter'; for (const f of tops) f(tint(b.x)); type(b, r); return [a.c, b.c]; };
+const draw = r => { const a = new Plate(r, press.k), b = new Plate(r, press.k); for (const f of paints) f(a); type(b, r); return [a.c, b.c]; };
 
 
 /* ---------- First screen ---------- */
@@ -311,7 +309,7 @@ function cellsOf(cols) {
   return { cell, row, gap, room, type: least > 230 ? 'roomy' : least < 148 ? 'tiny' : least < 176 ? 'tight' : '' };
 }
 /* '2x1' is two cells wide and one high. 'fullx2' is as wide as the grid and two high; '4x1' is for a strip that leaves room beside it */
-const sizeOf = (z, cols) => { const m = /^([1-7]|full)x([1-6])$/.exec(z); if (!m || (m[1] !== 'full' && (+m[2] > 2 || +m[1] > cols))) return null; return [m[1] === 'full' ? cols : +m[1], +m[2]]; };
+const sizeOf = (z, cols) => { const m = /^([1-7]|full)x([1-9]|1[0-2])$/.exec(z); if (!m || (m[1] !== 'full' && (+m[2] > 2 || +m[1] > cols))) return null; return [m[1] === 'full' ? cols : +m[1], +m[2]]; };
 const sizesOf = (s, cols) => Array.isArray(s.sizes) ? s.sizes : s.sizes?.[cols] || s.sizes?.any || ['1x1', '2x1'];
 /* Fit widgets into whole rows with no holes. It fills the first empty cell each time, trying the next few widgets at each of their sizes,
    and keeps the cheapest way there: widgets near their place in the order, at the sizes they like best, and in no more than so many rows if there's a limit. Null if nothing fits exactly. */
@@ -356,7 +354,7 @@ function present() {
 const tileR = () => W < 620 ? 20 : 26;
 function widget({ s, v, size, row, col }, cols) {
   const [w, h] = sizeOf(size, cols), e = el('div', `tile glass w-${s.id}${s.class ? ' ' + s.class : ''}`), mine = [];
-  try { const inside = s.draw(v, context({ size, w, h, cols, paint: f => mine.push(f), over: f => tops.push(put => f(put, boxOf(e))), glass: f => { e.shape = f; e.classList.add('shaped'); } })); if (!inside) return null; e.append(...[inside].flat().filter(Boolean)); } catch (x) { console.error(s.id, x); return null; }
+  try { const inside = s.draw(v, context({ size, w, h, cols, paint: f => mine.push(f), glass: f => { e.shape = f; e.classList.add('shaped'); } })); if (!inside) return null; e.append(...[inside].flat().filter(Boolean)); } catch (x) { console.error(s.id, x); return null; }
   e.dataset.size = size; e.style.gridArea = `${row || 'auto'} / ${col || 'auto'} / span ${h} / span ${w}`; e.stain = s.stain; e.keep = s.keep === true;
   if (mine.length) paints.push(p => { const q = boxOf(e), x = p.x; x.save(); x.beginPath(); x.roundRect(q.x, q.y, q.w, q.h, tileR()); x.clip(); for (const f of mine) { x.save(); try { f(p, q); } catch (z) { console.error(s.id, z); } x.restore(); } x.restore(); });
   return e;
@@ -387,7 +385,7 @@ float sd(vec2 q){ float d = 1e4; for (int i = 0; i < 40; i++) { if (float(i) >= 
 vec3 see(vec2 s){ return texture2D(print, clamp(s, vec2(0.), size) / size).rgb; }
 void main(){
   vec2 q = p - box.xy; float d = sd(q); if (d > 1.) discard;
-  vec3 tint = vec3(0.); float sum = 0., slim = 0.; for (int i = 0; i < 40; i++) { if (float(i) >= count) break; if (dye[i].r < 0.) continue; float v = max(one(q, at[i], min(dye[i].a, 4.)), 0.), w = 1. / (.02 + v*v*v); tint += dye[i].rgb * w; slim += min(at[i].z, at[i].w) * w; sum += w; } tint /= max(sum, 1e-6); float bev = min(bevel, slim / max(sum, 1e-6) * .46); // a narrow block has a narrow edge, so that there's still a flat middle to see through
+  vec3 tint = vec3(0.); float sum = 0., slim = 0.; for (int i = 0; i < 40; i++) { if (float(i) >= count) break; if (dye[i].r < 0.) continue; float v = max(one(q, at[i], min(dye[i].a, 4.)), 0.), w = 1. / (.02 + v*v); tint += dye[i].rgb * w; slim += min(at[i].z, at[i].w) * w; sum += w; } tint /= max(sum, 1e-6); float bev = min(bevel, slim / max(sum, 1e-6) * .46); // a narrow block has a narrow edge, so that there's still a flat middle to see through
   vec2 g = vec2(sd(q + vec2(.6, 0.)) - sd(q - vec2(.6, 0.)), sd(q + vec2(0., .6)) - sd(q - vec2(0., .6))) / 1.2; float steep = smoothstep(.0, .6, length(g)); vec2 out2 = g / max(length(g), .001);
   float t = clamp(-d / bev, 0., 1.), e = (1. - t) * steep, s = min(pow(e, 1.6) * pow(max(1. - pow(e, 2.6), .0006), 1./2.6 - 1.), 14.), rise = pow(max(1. - pow(e, 2.6), 0.), 1./2.6);
   float ti = atan(s), thick = bev * (.55 + rise) * much; vec3 x;
@@ -464,7 +462,7 @@ function readRoutes(F) {
   return { ports: [...ports.values()].sort((a, b) => b.n - a.n), ways: [...ways.values()].sort((a, b) => a.n - b.n) };
 }
 /* Fit the map to the routes. A flat map is cut where nobody flew, or where the fewest routes cross, so a Pacific crossing stays whole
-   if it can. On a narrow screen, routes that reach round the world go on a round map instead, centred on them: nothing is cut at all. */
+   if it can. tall is how high the map needs to be for the routes and the margins, and no more */
 function frame({ ways }, b, pad, narrow) {
   const pts = ways.flatMap(w => w.line), w = b.w - pad.l - pad.r, h = b.h - pad.t - pad.b, X0 = b.x + pad.l + w / 2, Y0 = b.y + pad.t + h / 2; let west = -170, east = 190, south = -50, north = 72, whole = !pts.length;
   if (pts.length) {
@@ -472,16 +470,8 @@ function frame({ ways }, b, pad, narrow) {
     const least = Math.min(...cross); let gap = 0, from = 0; for (let i = 0, run = 0; i < 720; i++) { run = cross[i % 360] === least ? run + 1 : 0; if (run > gap && run <= 360) { gap = run; from = i - run + 1; } }
     if (least) { west = from + gap / 2; east = west + 360; whole = true; } else { west = from + gap; east = from + 360; } south = Math.min(...pts.map(p => p[0])); north = Math.max(...pts.map(p => p[0]));
   }
-  const mean = [0, 0, 0]; for (const [y, x] of ways.flatMap(w => w.real)) { mean[0] += Math.cos(y * RAD) * Math.cos(x * RAD); mean[1] += Math.cos(y * RAD) * Math.sin(x * RAD); mean[2] += Math.sin(y * RAD); }
-  const long = Math.hypot(...mean) || 1, far = Math.min(1, ...ways.flatMap(w => w.real).map(([y, x]) => (Math.cos(y * RAD) * Math.cos(x * RAD) * mean[0] + Math.cos(y * RAD) * Math.sin(x * RAD) * mean[1] + Math.sin(y * RAD) * mean[2]) / long)); // -1 is the far side of the world, which a round map pulls out of shape
-  if (narrow && pts.length && east - west > 100 && far > -.6) {
-    const v = mean, la = Math.atan2(v[2], Math.hypot(v[0], v[1])), lo = Math.atan2(v[1], v[0]);
-    const put = (a, o) => { a *= RAD; o = o * RAD - lo; const c = Math.acos(Math.max(-1, Math.min(1, Math.sin(la) * Math.sin(a) + Math.cos(la) * Math.cos(a) * Math.cos(o)))), k = c < 1e-6 ? 1 : c / Math.sin(Math.max(1e-3, c)); return [k * Math.cos(a) * Math.sin(o), -k * (Math.cos(la) * Math.sin(a) - Math.sin(la) * Math.cos(a) * Math.cos(o))]; };
-    const paths = new Map(ways.map(w => [w, arc(w.real.map(p => put(...p)))])), q = [...paths.values()].flat(), x1 = Math.min(...q.map(p => p[0])), x2 = Math.max(...q.map(p => p[0])), y1 = Math.min(...q.map(p => p[1])), y2 = Math.max(...q.map(p => p[1])), z = Math.min(w / (x2 - x1), h / (y2 - y1));
-    const set = ([x, y]) => [X0 + (x - (x1 + x2) / 2) * z, Y0 + (y - (y1 + y2) / 2) * z]; return { turns: [0], at: (a, o) => set(put(a, o)), near: o => o, path: w => paths.get(w).map(set) };
-  }
-  const k = north > 66 || south < -50 || east - west > 150 ? .8 : 1, Y = lat => flatY(lat, k), z = !pts.length ? b.w / 360 : Math.min((whole ? b.w : w) / Math.max(east - west, 26), h / Math.max(Y(north) - Y(south), 15)), cx = turnOf((west + east) / 2), cy = (Y(south) + Y(north)) / 2, mid = whole ? b.x + b.w / 2 : X0;
-  const at = (a, o) => [mid + (o - cx) * z, Y0 - (Y(Math.max(-84, a)) - cy) * z]; return { turns: [-360, 0, 360], at, near: o => cx + turnOf(o - cx), path: (w, turn) => w.line.map(([a, o]) => at(a, o + turn)) };
+  const k = !narrow && (north > 66 || south < -50 || east - west > 150) ? .8 : 1, Y = lat => flatY(lat, k), z = !pts.length ? b.w / 360 : Math.min((whole ? b.w : w) / Math.max(east - west, 26), narrow ? 9 : h / Math.max(Y(north) - Y(south), 15)), cx = turnOf((west + east) / 2), cy = (Y(south) + Y(north)) / 2, mid = whole ? b.x + b.w / 2 : X0;
+  const at = (a, o) => [mid + (o - cx) * z, Y0 - (Y(Math.max(-84, a)) - cy) * z]; return { turns: [-360, 0, 360], tall: Math.round((Y(north) - Y(south)) * z + pad.t + pad.b), at, near: o => cx + turnOf(o - cx), path: (w, turn) => w.line.map(([a, o]) => at(a, o + turn)) };
 }
 function theMap() {
   const Y = years[year]; if (!Y || !shows('flights') || !Array.isArray(Y.flights?.routes) || !Object.values(years).some(y => list(y.flights?.routes).length)) return null;
@@ -493,11 +483,16 @@ function theMap() {
   let M = null; const small = () => W < 620;
   /* Airport codes go beside their marks, busiest first, off the routes if there's room, and one that would cover another is left off */
   e.set = () => {
-    const b = boxOf(m); M = frame(R, { x: 0, y: b.y, w: W, h: b.h }, small() ? { l: 34, r: 34, t: 30, b: 34 } : { l: 90, r: 90, t: 40, b: 60 }, small());
+    const tight = small() && R.ways.length > 0, pad = small() ? { l: 26, r: 38, t: 44, b: 30 } : { l: 90, r: 90, t: 40, b: 60 }, fit = () => { const b = boxOf(m); M = frame(R, { x: 0, y: b.y, w: W, h: b.h }, pad, tight); return b; };
+    m.style.height = ''; let b = fit(); if (tight) { m.style.height = Math.min(M.tall, innerHeight * .8) + 'px'; b = fit(); } // a phone's map is as wide as the screen, and only as tall as the routes
     const ink = []; for (const w of R.ways) for (const turn of M.turns) M.path(w, turn).forEach((c, i, all) => { if (!i) return; const a = all[i - 1], n = Math.min(60, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / 5)); for (let k = 0; k < n; k++) ink.push([a[0] + (c[0] - a[0]) * k / n, a[1] + (c[1] - a[1]) * k / n]); });
     const under = q => ink.filter(([x, y]) => x > q[0] && x < q[0] + q[2] && y > q[1] && y < q[1] + q[3]).length, taken = R.ports.map(p => { const s = mark(p); [p.x, p.y] = M.at(p.lat, M.near(p.lon)); return [p.x - s / 2, p.y - s / 2, s, s]; }), hits = (a, c) => a[0] < c[0] + c[2] && a[0] + a[2] > c[0] && a[1] < c[1] + c[3] && a[1] + a[3] > c[1];
-    R.ports.forEach((p, i) => { const t = tags[i]; t.hidden = false; const w = t.offsetWidth, h = t.offsetHeight, s = mark(p) / 2 + 5, spot = [[p.x + s, p.y - h / 2], [p.x - s - w, p.y - h / 2], [p.x - w / 2, p.y - s - h], [p.x - w / 2, p.y + s], [p.x + s * .4, p.y - s - h * .7], [p.x - s * .4 - w, p.y - s - h * .7], [p.x + s * .4, p.y + s - h * .3], [p.x - s * .4 - w, p.y + s - h * .3]].map(([x, y]) => [x, y, w, h]).filter(q => q[0] > 6 && q[0] + w < W - 6 && q[1] > b.y && !taken.some((c, j) => j !== i && hits(q, c))).map(q => [under(q), q]).sort((a, c) => a[0] - c[0])[0]?.[1];
-      if (!spot) { t.hidden = true; return; } taken.push(spot); t.style.left = spot[0] - b.x + 'px'; t.style.top = spot[1] - b.y + 'px'; });
+    /* If a code finds no room, it gets to go first and the rest try again, and the best go of all is kept. On a phone, a place flown to once goes without rather than sit on a line */
+    const size = tags.map(t => { t.hidden = false; return [t.offsetWidth, t.offsetHeight]; }), go = order => { const put = [], full = [...taken]; let cost = 0; for (const i of order) { const p = R.ports[i], [w, h] = size[i], s = mark(p) / 2 + 5, near = s * .4;
+      const best = [[p.x + s, p.y - h / 2], [p.x - s - w, p.y - h / 2], [p.x - w / 2, p.y - s - h], [p.x - w / 2, p.y + s], [p.x + near, p.y - s - h * .7], [p.x - near - w, p.y - s - h * .7], [p.x + near, p.y + s - h * .3], [p.x - near - w, p.y + s - h * .3]].map(([x, y]) => [x, y, w, h]).filter(q => q[0] > 6 && q[0] + w < W - 6 && q[1] > b.y && !full.some((c, j) => j !== i && hits(q, c))).map(q => [under(q), q]).sort((a, c) => a[0] - c[0])[0];
+      if (!best || (small() && p.n < 2 && best[0] > 3)) cost += R.ports.some((o, j) => j < i && Math.hypot(o.x - p.x, o.y - p.y) < 4) ? 8 : p.n < 2 ? 40 : 200; else { cost += best[0]; full.push(best[1]); put[i] = best[1]; } } return { put, cost, order }; };
+    let top = go(R.ports.map((p, i) => i)); for (let k = 0; k < 3; k++) for (const i of top.order.filter(i => !top.put[i])) { const q = go([i, ...top.order.filter(j => j !== i)]); if (q.cost < top.cost) top = q; }
+    tags.forEach((t, i) => { const q = top.put[i]; t.hidden = !q; if (q) { t.style.left = q[0] - b.x + 'px'; t.style.top = q[1] - b.y + 'px'; } });
   };
   e.glass = () => []; live.push(e);
   const mark = p => (small() ? 9 : 13) + Math.min(small() ? 5 : 9, Math.sqrt(p.n - 1) * 2.4);
@@ -510,145 +505,111 @@ function theMap() {
     for (const q of [...R.ports].reverse()) { const s = mark(q), g = small() ? 1.5 : 2.5; p.bare(q.x - s / 2 - g, q.y - s / 2 - g, s + 2 * g, s + 2 * g, s * .4); p.box(INKS[port], q.x - s / 2, q.y - s / 2, s, s, s * .3); p.box(INKS[route], q.x - s / 2, q.y - s / 2, s, s, s * .3); }
     x.restore();
   });
-  if (!land) json(HOME + 'assets/land.json').then(d => { if (Array.isArray(d)) { land = d; if (e.isConnected) again([e]); } }).catch(() => {});
+  if (!land) json(HOME + 'assets/land.json').then(d => { if (Array.isArray(d)) { land = d; still(() => { if (e.isConnected) again([e]); }); } }).catch(() => {});
   return e;
 }
 /* ---------- The foot of the page. It lies flat and unprinted under the sheet, and lifting the sheet uncovers it ---------- */
 function foot(d) {
   const any = k => Object.values(years).some(y => y.totals[k]), used = { weather: !asked && weatherNow(d), steps: d.steps || any('steps'), flights: d.flights?.latest || flying() || $('.map'), map: $('.map'), climbed: d.climbed?.peak || any('climbed'), dictated: d.dictated || any('dictated'), claude: d.claude || any('claude'), music: d.music || any('music'), films: d.films || any('films'), meetings: d.meetings || any('meetings'), granola: shows('meetings') && list(d.meetings?.sources).includes('granola'), writing: d.writing?.words || any('writing'), code: d.code || any('code'), type: true };
-  const web = u => { try { return new URL(u).protocol === 'https:' ? u : null; } catch { return null; } }, ul = el('dl', 'credits');
-  for (const s of list(config.sources)) if (used[s.for] && (s.for === 'map' || s.for === 'type' || s.for === 'granola' || shows(s.for))) ul.append(el('div', '', el('dt', '', str(s.what, 40)), ...list(s.links).map(([t, u], i) => [t, (!i && config.profiles?.[s.for]) || u]).map(([t, u]) => el('dd', '', linked(str(t, 60), web(u))))));
-  const t = dayOf(d.updatedAt), last = el('div', 'last'); if (d.sample) last.append(el('p', '', 'Sample data. None of this is real.')); if (t) last.append(el('p', '', old(t) ? `Last updated on ${niceDay(t)}` : `Updated on ${niceDay(t)}`));
-  if (!asked) for (const y of pastYears()) { const a = el('a', '', y); a.href = addressOf(y); last.append(el('p', '', a)); }
-  try { const u = new URL(config.homeUrl, location.href); if (/^https?:$/.test(u.protocol)) { const a = el('a', '', u.hostname); a.href = u.href; last.append(el('p', '', a)); } } catch {}
-  end.textContent = ''; end.append(el('h2', '', 'Acknowledgements and sources'), ul, last);
+  const web = u => { try { return new URL(u).protocol === 'https:' ? u : null; } catch { return null; } }, mine = [], from = [];
+  for (const s of list(config.sources)) if (used[s.for] && (s.for === 'map' || s.for === 'type' || s.for === 'granola' || shows(s.for))) { const own = web(config.profiles?.[s.for]), links = list(s.links); if (own) mine.push([str(links[0]?.[0], 60), own]); else if (links.length) from.push([s.for, str(s.what, 40), links.map(([t, u]) => linked(str(t, 60), web(u)))]); }
+  if (!asked) for (const y of pastYears()) mine.push([String(y), addressOf(y)]); try { const u = new URL(config.homeUrl, location.href); if (/^https?:$/.test(u.protocol)) mine.push([u.hostname, u.href]); } catch {}
+  /* One line of thanks. A licence goes in brackets, because Open-Meteo asks for it to be there */
+  const p = el('p', 'credits'), row = el('p', 'mine'), t = dayOf(d.updatedAt), city = !asked && !flying() && shows('location') ? str(d.location?.city, 60) || str(d.location?.country, 60) : null;
+  from.forEach(([k, what, links], i) => { p.append(k === 'type' ? '. Set in ' : `${i ? ', ' : ''}${i ? what[0].toLowerCase() + what.slice(1) : what} from `); links.forEach((a, j) => p.append(k === 'weather' && j ? ' (' : j ? ' and ' : '', a, k === 'weather' && j ? ')' : '')); });
+  if (from.length) p.append('. '); if (t) p.append(old(t) ? `Last updated on ${niceDay(t)}.` : `Updated on ${niceDay(t)}.`); if (d.sample) p.append(' Sample data. None of this is real.');
+  for (const [name, u] of mine) { const a = el('a', '', name); a.href = u; row.append(a, ' '); }
+  end.textContent = ''; end.append(el('p', 'bye', city ? `Bye from ${city}` : 'Bye'), row, el('h2', 'sr', 'Acknowledgements and sources'), p);
 }
-/* Closed, the foot waits behind the end of the sheet and isn't part of the scroll at all, so the page ends where the sheet does. The html element has the class "closed" then.
-   A flick that reaches the end lifts the sheet a little with the speed it had left, and it pings back down. Only pulling on, on purpose, opens it: then the foot joins the
-   scroll, and any scroll up shuts it again. The Down, Page Down, Space and End keys mean it, so they open it too, and so does tabbing to a link in it.
-   With less motion asked for, or a foot too tall or a sheet too short for this, the foot is simply the end of the page. */
-let plainFoot = true, up = 0, mode = '', frame0 = 0, from = 0, began = 0, peak = 0, power = 2, aimed = 0, last = 0;
+/* The foot waits behind the end of the sheet. While a scroll is on its way down there, the page ends where the sheet does (the html element has the class "closed"), so what's
+   left of a flick only lifts the sheet a little, and it pings back down. As soon as the page is still, or a new scroll starts, the foot is an ordinary part of the page.
+   With less motion asked for, or a foot too tall or a sheet too short for this, it always is. */
+let plainFoot = true, up = 0, mode = '', frame0 = 0, from = 0, began = 0, peak = 0, power = 2, last = 0;
 const shutAt = () => sheet.offsetHeight - innerHeight, isShut = () => root.classList.contains('closed'), atEnd = () => scrollY >= root.scrollHeight - innerHeight - 1.5;
-const pin = () => { end.style.setProperty('--sink', Math.min(0, innerHeight - end.offsetHeight) + 'px'); const p = calm.matches || end.offsetHeight > innerHeight - 40 || sheet.offsetHeight < innerHeight + 40; if (p) { halt(); root.classList.remove('closed'); } else if (plainFoot || scrollY <= shutAt() + 1) close(); plainFoot = p; under(); };
+const pin = () => { end.style.setProperty('--sink', Math.min(0, innerHeight - end.offsetHeight) + 'px'); const p = calm.matches || end.offsetHeight > innerHeight - 40 || sheet.offsetHeight < innerHeight + 40; if (p) { halt(); root.classList.remove('closed'); } else if (plainFoot && scrollY <= shutAt() + 1) close(); plainFoot = p; under(); };
 /* less whatever the browser's own bounce has already lifted */
-function lift(y) { up = y; const over = Math.max(0, scrollY - Math.max(0, root.scrollHeight - innerHeight)); sheet.style.transform = y - over > .1 ? `translateY(${over - y}px)` : ''; }
+function lift(y) { up = y; const over = Math.max(0, scrollY - Math.max(0, root.scrollHeight - innerHeight)); sheet.style.transform = y - over > .1 ? `translateY(${over - y}px)` : ''; under(); }
 const close = () => { if (!isShut() && !end.contains(document.activeElement)) root.classList.add('closed'); };
 const halt = () => { cancelAnimationFrame(frame0); frame0 = 0; mode = ''; lift(0); };
-/* The sheet's own movements. up is how far it's lifted */
+/* The sheet's corners are square until it lifts, and get rounder as it goes */
+let round = 0; const corners = () => { const r = Math.round(Math.max(0, Math.min(small() ? 34 : 56, (up + scrollY - shutAt()) * .6))); if (r !== round) { round = r; sheet.style.borderRadius = r ? `0 0 ${r}px ${r}px` : ''; } };
+/* The foot only has its colour while some of it shows, and then there's more of it past the end of the page. At rest, and past the top, there's only paper */
+const under = () => { const s = shutAt(), on = up > .1 || (!isShut() && scrollY > s + .5), stiff = isShut() && scrollY > s - 200 ? 'none' : ''; if (on !== root.classList.contains('ended')) root.classList.toggle('ended', on); root.classList.toggle('open', on && !isShut()); if (root.style.overscrollBehaviorY !== stiff) root.style.overscrollBehaviorY = stiff; corners(); };
+/* Lets the foot into the page, from wherever the sheet has got to */
+const loosen = () => { if (!isShut()) return; const y = up; root.classList.remove('closed'); halt(); if (y > 1) scrollTo({ top: shutAt() + y, behavior: 'instant' }); lastY = scrollY; under(); };
+
+/* The lift. up is how far */
 const small = () => innerWidth < 620, RISE = 170, FALL = 230, BOUNCE = .15, MOST = () => small() ? 66 : 118;
-const begin = m => { mode = m; began = 0; from = up; if (!frame0) { last = 0; frame0 = requestAnimationFrame(move); } };
 function move(t) {
   const dt = last ? Math.min(50, t - last) : 16; last = t; began ||= t - dt; const q = t - began; let on = true;
   if (mode === 'fling') { const k = Math.min(1, q / RISE); lift(from + (peak - from) * (1 - (1 - k) ** power)); if (k === 1) { mode = 'fall'; from = peak; began = t; } }
   else if (mode === 'fall') { // dropped, then one small bounce
-    const long = FALL * Math.sqrt(Math.max(.35, Math.min(1.2, from / 90))), hop = long * Math.sqrt(BOUNCE); if (q < long) lift(from * (1 - (q / long) ** 2)); else if (q < long + 2 * hop) { const k = (q - long) / hop - 1; lift(from * BOUNCE * (1 - k * k)); } else { lift(0); mode = ''; on = false; } }
-  else if (mode === 'pull') { lift(up + (aimed - up) * (1 - Math.exp(-dt / 45))); if (!held && t - turned > 130) { mode = 'fall'; from = up; began = t; } }
-  else if (mode === 'open') { const tall = end.offsetHeight, k = Math.min(1, q / 420); lift(from + (tall - from) * (1 - (1 - k) ** 3)); if (k === 1) { on = false; mode = ''; showFoot(); } }
+    const long = FALL * Math.sqrt(Math.max(.35, Math.min(1.2, from / 90))), hop = long * Math.sqrt(BOUNCE); if (q < long) lift(from * (1 - (q / long) ** 2)); else if (q < long + 2 * hop) { const k = (q - long) / hop - 1; lift(from * BOUNCE * (1 - k * k)); } else { lift(0); mode = ''; on = false; rest(); } }
   else on = false;
   frame0 = on ? requestAnimationFrame(move) : 0;
 }
-const showFoot = () => { halt(); root.classList.remove('closed'); under(); root.classList.remove('snap'); scrollTo({ top: root.scrollHeight, behavior: 'instant' }); lastY = scrollY; way = 0; };
-const open = () => { if (!isShut() || mode === 'open') return; pulled = 0; begin('open'); };
-/* How far the sheet gives under so many pixels of pull: less and less */
-const give = d => { const most = small() ? 190 : 230; return most * (1 - Math.exp(-d / (most * 1.7))); };
-
 /* The end reached with speed left over. The lift starts out as fast as the page was going, so the two are one movement */
-let speeds = [], landed = false;
+let speeds = [], landed = 0;
 function arrive() {
-  const t = performance.now(), v = Math.max(0, ...speeds.filter(q => t - q.t < 90).map(q => q.v)); speeds = []; if (held || mode === 'open' || v < .15 || !(t - turned < 200 || t - touched < 3500)) return;
-  const least = small() ? 28 : 58, most = MOST(); peak = Math.max(up, least * Math.min(1, v / .45) + (most - least) * (1 - Math.exp(-v / 3))); power = Math.max(1.6, Math.min(9, v * RISE / Math.max(1, peak - up))); spent = true; pulled = 0; begin('fling');
+  const t = performance.now(), v = Math.max(0, ...speeds.filter(q => t - q.t < 90).map(q => q.v)); speeds = []; if (held || v < .15 || !(t - turned < 200 || (touched && t - touched < 3500))) return;
+  const least = small() ? 28 : 58, most = MOST(); peak = Math.max(up, least * Math.min(1, v / .45) + (most - least) * (1 - Math.exp(-v / 3))); power = Math.max(1.6, Math.min(9, v * RISE / Math.max(1, peak - up)));
+  mode = 'fling'; began = 0; from = up; if (!frame0) { last = 0; frame0 = requestAnimationFrame(move); }
 }
 
-/* Wheels and trackpads. After the fingers lift, a trackpad goes on sending turns that die away, and none of those count: a pull is one that keeps up, or grows again.
-   A wheel with notches sends them one by one, so there it's how many */
-let turned = 0, touched = 0, spent = false, pulled = 0, pullAt = 0, turns = [], notches = 0;
+/* ---------- Places to rest: the opening, the grid, the map and the open foot ----------
+   Scrolling is always the browser's own. Only once it has stopped does the page drift the last bit to a stop that's close by, and any touch, turn or key takes over from that. */
+const roomy = () => !asked && !solo, topOf = e => Math.round(e.getBoundingClientRect().top - sheet.getBoundingClientRect().top);
+const stops = () => { const s = shutAt(), g = roomy() && $('#data'), all = g ? [0, Math.min(topOf(g), s)] : []; all.push(s); return [...new Set(all), ...(plainFoot ? [] : [s + end.offsetHeight])]; };
+let gliding = null, held = false, hand = '', way = 0, lastY = scrollY, lastT = 0, waiting = 0, turned = 0, touched = 0, turns = [], low = 0;
+/* One smooth curve from here to there, with a soft start and a soft landing. Nothing else happens on the page meanwhile */
+function glide(to) {
+  unglide(); const from = scrollY, D = to - from; if (Math.abs(D) < 1) return; if (calm.matches) return scrollTo({ top: to, behavior: 'instant' }); if (to > shutAt()) loosen(); cancelAnimationFrame(shining); shining = 0;
+  const long = 340 + 340 * Math.min(1, Math.abs(D) / innerHeight), g = gliding = { id: 0 }; let t0 = 0;
+  const go = t => { t0 ||= t - 8; const k = Math.min(1, (t - t0) / long); scrollTo({ top: k < 1 ? from + D * k * k * k * (10 - 15 * k + 6 * k * k) : to, behavior: 'instant' }); if (k < 1) g.id = requestAnimationFrame(go); else if (gliding === g) { unglide(); rest(); setTimeout(() => { if (!gliding) mouse ? point(mouse[0], mouse[1] + scrollY) : point(...resting()); }, 140); } }; g.id = requestAnimationFrame(go);
+}
+const unglide = () => { if (gliding) { cancelAnimationFrame(gliding.id); gliding = null; lastY = scrollY; } };
+const rest = () => { clearTimeout(waiting); waiting = setTimeout(settle, 140); };
+function settle() {
+  if (held || gliding || mode) return; const y = scrollY, s = shutAt(); if (isShut() && atEnd()) loosen(); if (calm.matches || plainFoot && y > s || !/^(wheel|touch)/.test(hand) || !way || end.contains(document.activeElement)) return;
+  if (!plainFoot && y > s + 1) { const open = s + end.offsetHeight; return glide(way > 0 ? (y - s < 24 ? s : open) : y > open - 24 ? open : s); }
+  if (!roomy()) return; const all = stops(), a = all.filter(q => q <= y + 1).pop(), b = all.find(q => q > y + 1); if (a === undefined || b === undefined || b > s || y - a <= 1) return;
+  const long = b - a > innerHeight * 1.15, [ahead, behind] = long ? [.12, .12] : [.5, .15], H = innerHeight; // a part taller than the window is for reading, so there it only tidies up
+  const down = b - y, back = y - a; if (down <= H * (way > 0 ? ahead : behind)) glide(b); else if (back <= H * (way < 0 ? ahead : behind)) glide(a);
+}
+/* Is this turn of the wheel a new scroll, or the last one kept up, and not just what's left of a flick? That dies away, so it is after a pause or if the turns grow again */
+function anew(t, d) {
+  const gap = t - turned, a = Math.abs(d); if (gap > 140 || !turns.length || Math.sign(turns.at(-1).d) !== Math.sign(d)) { turns = [{ t, d: a * Math.sign(d) }]; low = a; return gap > 140; }
+  turns.push({ t, d }); turns = turns.filter(q => t - q.t < 300); const mean = (m, n) => { const q = turns.filter(q => t - q.t >= m && t - q.t < n); return q.length ? q.reduce((s, z) => s + Math.abs(z.d), 0) / q.length : 0; }, now = mean(0, 50), then = mean(160, 260); low = Math.min(low, now);
+  if (now > low * 1.5 + 4) { turns = [{ t, d }]; low = a; return true; } return (now > 6 && then && now >= then * .88 && landed && t - landed > 240);
+}
 addEventListener('wheel', e => {
-  const t = performance.now(), gap = t - turned, d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? innerHeight : 1); if (e.ctrlKey) return; turned = t;
-  if (gap > 160) { turns = []; spent = false; pulled = 0; pullAt = t; } if (gap > 1200) notches = 0;
-  if (d < 0) { pulled = 0; notches = 0; spent = true; if (mode === 'pull') begin('fall'); return; } if (!d) return;
-  turns.push({ t, d }); turns = turns.filter(q => t - q.t < 420); if (e.defaultPrevented) { spent = true; pullAt = t; return; } if (!isShut() || !atEnd() || mode === 'open') { pullAt = t; return; }
-  const notched = e.deltaMode === 1 || (d >= 100 && Math.abs(e.wheelDeltaY || 0) % 120 === 0 && gap > 30);
-  if (notched) { if (mode !== 'fling') { notches++; pulled += d * .6; aimed = Math.min(give(pulled), MOST()); if (notches >= 4) return open(); begin('pull'); } return; }
-  const mean = (a, b) => { const q = turns.filter(q => t - q.t >= a && t - q.t < b); return q.length ? q.reduce((s, z) => s + z.d, 0) / q.length : 0; }, now = mean(0, 70), then = mean(170, 260), before = mean(70, 150);
-  if (spent) { if (t - pullAt > 260 && now > 7 && then && now >= then * .86 && before >= then * .8) { spent = false; pulled = 0; pullAt = t; } else return; } // it's keeping up, so the fingers are still on it
-  else if (then && now < then * .72) { spent = true; if (mode === 'pull') begin('fall'); return; }
-  pulled += d; const kept = t - pullAt; aimed = Math.min(give(pulled), kept < 320 ? MOST() : 1e3); if (kept > 480 && pulled > Math.min(420, end.offsetHeight * .6)) return open(); if (mode !== 'pull') begin('pull');
+  if (e.ctrlKey || !e.deltaY) return; const t = performance.now(), d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? innerHeight : 1), first = anew(t, d); turned = t; hand = 'wheel'; unglide(); rest(); if (first && d > 0 && isShut() && atEnd()) loosen();
 }, { passive: true });
-/* Touch. The sheet goes with the finger, and stays open if it's let go far enough up, unless that was only a flick */
-let finger = null; const tip = e => e.touches[0]?.clientY;
-addEventListener('touchstart', () => { held = true; finger = null; speeds = []; if (up && mode !== 'open') { aimed = up; begin('pull'); } }, { passive: true });
-addEventListener('touchmove', e => { const y = tip(e), t = performance.now(); touched = t; if (e.touches.length !== 1 || !isShut() || !atEnd() || mode === 'open') { finger = null; return; } finger ||= { y, t, d: 0 }; finger.d = finger.y - y; if (finger.d < 0) { finger.y = y; finger.d = 0; } if (finger.d || up) { aimed = give(finger.d); if (mode !== 'pull') begin('pull'); } }, { passive: true });
-for (const n of ['touchend', 'touchcancel']) addEventListener(n, e => { held = e.touches.length > 0; const t = performance.now(); touched = t; if (held) return; if (finger && n === 'touchend' && t - finger.t > 280 && finger.d > Math.min(230, end.offsetHeight * .42)) open(); else if (mode === 'pull') begin('fall'); finger = null; rest(); }, { passive: true });
-/* Keys mean it */
-addEventListener('keydown', e => { if (!isShut() || e.defaultPrevented || e.altKey || e.shiftKey || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(e.target.tagName) || !(e.key === 'End' || (e.key === 'ArrowDown' && e.metaKey) || (atEnd() && /^(ArrowDown|PageDown| )$/.test(e.key)))) return; root.classList.remove('snap'); if (!atEnd()) scrollTo({ top: root.scrollHeight, behavior: 'instant' }); e.preventDefault(); open(); });
+addEventListener('touchstart', () => { held = true; hand = 'touch'; touched = performance.now(); speeds = []; unglide(); clearTimeout(waiting); if (isShut() && atEnd()) loosen(); }, { passive: true });
+for (const n of ['touchend', 'touchcancel']) addEventListener(n, e => { held = e.touches.length > 0; touched = performance.now(); if (!held) rest(); }, { passive: true });
+addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') { hand = ''; unglide(); } }, { passive: true });
+/* A key goes to the next stop, or scrolls as usual inside a part taller than the window */
+addEventListener('keydown', e => {
+  hand = ''; unglide(); if (e.defaultPrevented || e.altKey || e.ctrlKey || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(e.target.tagName)) return;
+  const y = scrollY, last = e.key === 'End' || (e.key === 'ArrowDown' && e.metaKey); if (last && !plainFoot) { e.preventDefault(); if (y < shutAt() - innerHeight) scrollTo({ top: shutAt(), behavior: 'instant' }); return glide(shutAt() + end.offsetHeight); } if (e.metaKey) return;
+  const down = /^(ArrowDown|PageDown)$/.test(e.key) || (e.key === ' ' && !e.shiftKey), back = /^(ArrowUp|PageUp)$/.test(e.key) || (e.key === ' ' && e.shiftKey); if (!down && !back || (e.shiftKey && e.key !== ' ')) return;
+  const to = down ? stops().find(q => q > y + 1) : stops().filter(q => q < y - 1).pop(); if (to !== undefined && Math.abs(to - y) < innerHeight * 1.15 && (roomy() || to > shutAt() || y > shutAt())) { e.preventDefault(); glide(to); }
+});
 /* The browser thinks a link under the sheet is already in view, so when one gets the keyboard the sheet moves off it */
 end.addEventListener('focusin', e => {
-  if (isShut()) showFoot();
+  if (isShut()) { loosen(); scrollTo({ top: root.scrollHeight, behavior: 'instant' }); }
   const q = e.target.getBoundingClientRect(), f = end.getBoundingClientRect(), o = q.top - f.top, H = sheet.offsetHeight, room = innerHeight; if (q.top > sheet.getBoundingClientRect().bottom + 8 && q.bottom < room - 8) return;
   scrollTo({ top: Math.max(H - Math.max(0, room - f.height) - o + 24, H + o + q.height + 24 - room), behavior: 'instant' });
 });
-/* What shows past the end of the page, when the browser lets it bounce, is the colour of <html>: paper at the top and the foot's at the bottom */
-const under = () => { root.classList.toggle('ended', scrollY > innerHeight * .5 && scrollY > shutAt() - 200); root.classList.toggle('snap', snaps() && !wheeling && !(heading >= 0 && scrollY > gridAt() - 2) && (isShut() || scrollY < shutAt() - 100)); };
-
-/* ---------- The page rests on the opening or on the grid, never between them. From the grid down it's free, and on the way back up it stops at the grid first ----------
-   For touch that's the browser's own scroll snap, in now.css, which goes on from the finger in one movement. It isn't for wheels and trackpads: it can go back the way
-   you came, or fly past the grid. So there one push is one move, and what's left of the push after that is ignored until there's a new one. */
-let wheeling = false, heading = 0, gliding = null, eaten = false, sum = 0, push = { t: 0, m: 0, top: 0, low: 0, way: 0, a: 0 };
-const snaps = () => !asked && !solo && !calm.matches && !!$('.rest'), gridAt = () => { const g = $('.rest'); return g ? Math.round(g.getBoundingClientRect().top - sheet.getBoundingClientRect().top) : 0; };
-function glide(to) {
-  if (gliding?.to === to) return; cancelAnimationFrame(gliding?.id); wheeling = true; under(); const from = scrollY, long = 420 + 260 * Math.min(1, Math.abs(to - from) / innerHeight), g = gliding = { to, id: 0 }; let t0 = 0;
-  const go = t => { t0 ||= t - 16; const k = Math.min(1, (t - t0) / long); scrollTo({ top: from + (to - from) * (1 - (1 - k) ** 3.4), behavior: 'instant' }); if (k < 1) g.id = requestAnimationFrame(go); else if (gliding === g) gliding = null; }; g.id = requestAnimationFrame(go);
-}
-const unglide = () => { if (gliding) cancelAnimationFrame(gliding.id); gliding = null; eaten = false; };
-/* Is this turn of the wheel the start of a new push? Yes after a pause, the other way, or if they grow again once they've died down. A busy computer can leave pauses in the
-   tail of one push, but there each turn is smaller than the last, so for a second after the last one that still counts as the same push */
-function fresh(d, t) {
-  const p = push, a = Math.abs(d), w = Math.sign(d); const gap = t - p.t, tail = gap < 1000 && (a < p.a * .97 || (a < 5 && a <= p.a)); if (w !== p.way || (gap > 140 && !tail)) { push = { t, m: a, top: a, low: 0, way: w, a }; return true; }
-  p.t = t; p.a = a; p.m += (a - p.m) * .4; p.top = Math.max(p.top, p.m); if (p.low) p.low = Math.min(p.low, p.m); else if (p.m < p.top * .6) p.low = p.m; if (p.low && p.m > p.low * 1.9 + 5) { push = { t, m: a, top: a, low: 0, way: w, a }; return true; } return false;
-}
-if (!asked) page.addEventListener('wheel', e => {
-  if (!snaps() || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY) || !e.deltaY || (window.visualViewport?.scale || 1) > 1.01) return; if (!wheeling) { wheeling = true; under(); }
-  const d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? innerHeight : 1), first = fresh(d, e.timeStamp || performance.now()), y = scrollY, g = gridAt(); if (first) { eaten = false; sum = 0; }
-  if (gliding) { e.preventDefault(); if (first && Math.sign(d) !== Math.sign(gliding.to - y) && Math.abs(gliding.to - y) > 1) { glide(d > 0 ? g : 0); } eaten = true; return; }
-  if (eaten) return e.preventDefault();
-  if (d > 0 ? y < g - 1 : y > 1 && y <= g + 1) { e.preventDefault(); sum += Math.abs(d); if (sum >= 5) { eaten = true; glide(d > 0 ? g : 0); } }
-  else if (d < 0 && y > g && y + d <= g) { e.preventDefault(); eaten = true; scrollTo({ top: g, behavior: 'instant' }); }
-}, { passive: false });
-/* A wheel with notches scrolls smoothly by itself, so it can still be on its way up past the grid */
-addEventListener('scroll', () => { if (wheeling && !gliding && !held && snaps() && push.way < 0 && lastY > gridAt() + 1 && scrollY < gridAt()) { eaten = true; scrollTo({ top: gridAt(), behavior: 'instant' }); } }, { passive: true });
-let lastTip = 0; addEventListener('touchstart', e => { unglide(); wheeling = false; heading = 0; lastTip = tip(e); under(); }, { passive: true });
-addEventListener('touchmove', e => { const y = tip(e), d = lastTip - y; if (Math.abs(d) < 2) return; lastTip = y; if (Math.sign(d) !== heading) { heading = Math.sign(d); under(); } }, { passive: true });
-addEventListener('keydown', e => {
-  const down = /^(ArrowDown|PageDown)$/.test(e.key) || (e.key === ' ' && !e.shiftKey), back = /^(ArrowUp|PageUp)$/.test(e.key) || (e.key === ' ' && e.shiftKey); if (!down && !back && !/^(Home|End|Tab)$/.test(e.key)) return;
-  const y = scrollY, g = gridAt(); if ((down || back) && snaps() && !e.defaultPrevented && !e.metaKey && !e.altKey && !e.ctrlKey && !/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(e.target.tagName) && (down ? y < g - 1 : y > 1 && y <= g + 1)) { e.preventDefault(); return glide(down ? g : 0); }
-  unglide(); wheeling = false; heading = 0; under();
-}); addEventListener('pointerdown', unglide, { passive: true });
-
-/* Once the foot is open, letting go part of the way slides it shut, unless four fifths of it still shows and it was on its way down. Moves nobody made by hand are left alone */
-const OPEN = .8; let settling = 0, waiting = 0, lastY = scrollY, way = 0, held = false, hand = '', lastT = 0;
-const letGo = e => { clearTimeout(waiting); if (settling) { cancelAnimationFrame(settling); settling = 0; lastY = scrollY; } hand = e.type === 'keydown' ? 'key' : e.type; if (e.deltaY) way = Math.sign(e.deltaY); else if (hand === 'key') way = /^(ArrowDown|PageDown|End)$/.test(e.key) || (e.key === ' ' && !e.shiftKey) ? 1 : /^(ArrowUp|PageUp|Home| )$/.test(e.key) ? -1 : 0; };
-function settle() {
-  /* Let go between the opening and the grid some other way, by the scroll bar say. With less motion it's a jump */
-  if (!asked && hand && way && !held && !gliding && !root.classList.contains('snap')) { const y = gridAt(), to = way > 0 ? y : 0; if (y && scrollY > 1 && scrollY < y - 1) return calm.matches ? scrollTo({ top: to, behavior: 'instant' }) : glide(to); }
-  /* A few pixels past the grid is a near miss, so it settles back, if the grid is all on screen */
-  if (snaps() && hand && !held && !gliding && $('#data')?.offsetHeight <= innerHeight + 2) { const y = gridAt(); if (scrollY > y + 1 && scrollY < y + 40 && !atEnd()) glide(y); }
-  if (plainFoot || isShut()) return; const shut = shutAt(), open = root.scrollHeight - innerHeight, tall = open - shut, from = scrollY; if (from <= shut + 1) { close(); return under(); } if (held || settling || !hand || !way || from > open - 2 || end.contains(document.activeElement)) return;
-  const to = way > 0 && (hand === 'key' || from - shut >= tall * OPEN) ? open : shut, long = 260 + Math.abs(to - from) * .5; let t0 = 0;
-  const go = t => { t0 ||= t; const f = Math.min(1, (t - t0) / long); lastY = from + (to - from) * (1 - (1 - f) ** 3); scrollTo({ top: lastY, behavior: 'instant' }); settling = f < 1 ? requestAnimationFrame(go) : 0; if (f === 1 && to === shut) { close(); under(); } }; settling = requestAnimationFrame(go);
-}
-const rest = () => { clearTimeout(waiting); waiting = setTimeout(settle, 'onscrollend' in window ? 160 : 260); };
 addEventListener('scroll', () => {
-  under(); if (settling) return; const d = scrollY - lastY, t = performance.now(), dt = t - lastT; if (Math.abs(d) < 1) { if (up) lift(up); return; } lastY = scrollY; lastT = t; way = Math.sign(d); if (!('onscrollend' in window) || (wheeling && isShut())) rest(); else clearTimeout(waiting);
-  const at = isShut() && atEnd(); if (d > 0) { if (!at || !speeds.length) speeds.push({ t, v: d / Math.max(8, Math.min(dt, 34)) }); speeds = speeds.slice(-4); if (at && !landed) { landed = true; arrive(); } } else speeds = []; if (!at) { landed = false; if (up && mode !== 'open' && d < 0) halt(); }
+  under(); if (gliding) return; rest(); const d = scrollY - lastY, t = performance.now(), dt = t - lastT; if (Math.abs(d) < 1) { if (up) lift(up); return; } lastY = scrollY; lastT = t; way = Math.sign(d); if (!plainFoot && !isShut() && scrollY < shutAt() - 60) close();
+  const at = isShut() && atEnd(); if (d > 0) { if (!at || !speeds.length) speeds.push({ t, v: d / Math.max(8, Math.min(dt, 34)) }); speeds = speeds.slice(-4); if (at && !landed) { landed = t; arrive(); } } else speeds = []; if (!at) { landed = 0; if (up && d < 0) halt(); }
 }, { passive: true });
-addEventListener('scrollend', () => { if (!settling) rest(); });
-for (const t of ['wheel', 'touchstart', 'pointerdown', 'keydown']) addEventListener(t, letGo, { passive: true });
-addEventListener('wheel', () => { if (isShut()) rest(); }, { passive: true }); // the last turn can come after the scrolling has stopped
-for (const t of ['pointerup', 'keyup']) addEventListener(t, () => { if (!settling) rest(); }, { passive: true });
 /* ---------- Putting it together ---------- */
 /* The place name is as big as it can be: on one line or two, with its feet under the glass */
 function fitPlace() {
   if (!$('.first')) return;
+  { const f = $('.first'), go = $('.first .now'), say = $('.first .say'); f.classList.add('line'); if (go && say && getComputedStyle(f).display === 'grid') { const a = [...say.getClientRects()].filter(q => q.width > 4), t = document.createRange(); t.selectNodeContents(go); if (new Set(a.map(q => Math.round(q.top))).size > 1 || Math.max(...a.map(q => q.right)) + 56 > t.getBoundingClientRect().left) f.classList.remove('line'); } }
   const f = $('.first'), n = $('.place'), c = f.querySelector('.cubes'), cs = getComputedStyle(f), wide = f.clientWidth - 2 * parseFloat(cs.paddingLeft), top = Math.max(...[...f.querySelectorAll('.say,.now')].filter(e => !c || boxOf(e).y < boxOf(c).y).map(e => boxOf(e).y + boxOf(e).h)) - boxOf(f).y;
   const first = c && c.querySelector('.cube > *'), phone = W < 620, room = c ? Math.min(...[...c.children].slice(0, phone ? 2 : 4).map(q => boxOf(q.firstElementChild).y - boxOf(q).y)) - (phone ? 2 : 8) : 0, edge = c ? boxOf(c).y - boxOf(f).y : f.clientHeight - 30, gapTop = phone ? 10 : 22;
   const x = document.createElement('canvas').getContext('2d', { willReadFrequently: true }); x.font = '500 100px ' + getComputedStyle(n).fontFamily; const w = n.textContent.trim().split(/ +/), m = t => { // measured from the ink itself, because browsers disagree about the space beside a letter
@@ -694,7 +655,7 @@ function shine(t) {
   const a = scrollY - 20, b = a + innerHeight + 40; for (const g of glass) if (g.y < b && g.y + g.h > a) press.show({ x: g.x - 2, y: g.y - 2, w: g.w + 4, h: g.h + 4 }, glass); shining = end ? 0 : requestAnimationFrame(shine);
 }
 const shine0 = () => num(config.shine) ?? .4; // how far of the way it goes, 0 to 1
-const point = (x, y) => { if (calm.matches) return; const [a, b] = resting(); aim.x = a + (x - a) * shine0(); aim.y = b + (y - b) * shine0(); if (!shining) shining = requestAnimationFrame(shine); };
+const point = (x, y) => { if (calm.matches || gliding) return; const [a, b] = resting(); aim.x = a + (x - a) * shine0(); aim.y = b + (y - b) * shine0(); if (!shining) shining = requestAnimationFrame(shine); };
 const resting = () => [W * .16 + scrollY * .2, scrollY - innerHeight * .25];
 addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { mouse = [e.clientX, e.clientY]; point(mouse[0], mouse[1] + scrollY); } }, { passive: true });
 addEventListener('scroll', () => mouse ? point(mouse[0], mouse[1] + scrollY) : point(...resting()), { passive: true });
@@ -704,13 +665,13 @@ document.documentElement.addEventListener('pointerleave', () => { mouse = null; 
 function flat() {
   root.classList.add('flat'); root.classList.toggle('stained', !!inkset.stains); const x = canvas.getContext('2d'); if (!x) return; const k = press.k = Math.min(1.5, 8192 / H, Math.sqrt(12e6 / (W * H))), [a] = draw(ALL()); canvas.width = a.width; canvas.height = a.height; canvas.style.cssText = `width:${W}px;height:${H}px`; const c = inkset, P = rgb(c.paper); x.fillStyle = c.paper; x.fillRect(0, 0, a.width, a.height); x.globalCompositeOperation = 'multiply';
   [c.sky, c.sun, c.land].forEach((h, i) => { const t = document.createElement('canvas'); t.width = a.width; t.height = a.height; const y = t.getContext('2d'); y.drawImage(a, 0, 0); y.globalCompositeOperation = 'multiply'; y.fillStyle = only1(i, 1); y.fillRect(0, 0, t.width, t.height); const g = y.getImageData(0, 0, t.width, t.height), D = g.data, v = rgb(h).map((q, j) => Math.min(1, q / P[j]) * 255); for (let j = 0; j < D.length; j += 4) { D[j + 3] = D[j + i]; D[j] = v[0]; D[j + 1] = v[1]; D[j + 2] = v[2]; } y.globalCompositeOperation = 'source-over'; y.putImageData(g, 0, 0); x.drawImage(t, 0, 0); });
-  for (const g of glass) { if (g.tint && !g.draw) { x.fillStyle = g.tint; x.beginPath(); x.roundRect(g.x * k, g.y * k, g.w * k, g.h * k, g.r * k); x.fill(); } g.flat?.(x, k); } x.globalCompositeOperation = 'source-over'; x.fillStyle = c.ink; for (const f of tops) f((a, b, w, h, r, t) => { x.globalAlpha = t; x.beginPath(); x.roundRect(a * k, b * k, w * k, h * k, r * k); x.fill(); }); x.globalAlpha = 1; x.strokeStyle = c.ink; x.lineWidth = 3 * k; for (const g of glass) if (g.lens) { x.beginPath(); x.roundRect(g.x * k, g.y * k, g.w * k, g.h * k, g.r * k); x.stroke(); }
+  for (const g of glass) { if (g.tint && !g.draw) { x.fillStyle = g.tint; x.beginPath(); x.roundRect(g.x * k, g.y * k, g.w * k, g.h * k, g.r * k); x.fill(); } g.flat?.(x, k); } x.globalCompositeOperation = 'source-over'; x.strokeStyle = c.ink; x.lineWidth = 3 * k; for (const g of glass) if (g.lens) { x.beginPath(); x.roundRect(g.x * k, g.y * k, g.w * k, g.h * k, g.r * k); x.stroke(); }
 }
 /* A sheet of grain for words when there's no shader to wear them */
 function grain() { const c = document.createElement('canvas'); c.width = c.height = 180; const x = c.getContext('2d'), g = x.createImageData(180, 180); for (let i = 3; i < g.data.length; i += 4) g.data[i] = Math.random() < .13 ? 90 : 255; x.putImageData(g, 0, 0); root.style.setProperty('--grain', `url(${c.toDataURL()})`); }
 
 function remake() {
-  paints = []; tops = []; live = []; page.textContent = ''; W = root.clientWidth; shape = columnsNow(); $('#widget-css')?.remove();
+  paints = []; live = []; page.textContent = ''; W = root.clientWidth; shape = columnsNow(); $('#widget-css')?.remove();
   const css = [...new Set(everyWidget(context()).map(s => s.css).filter(Boolean))].join('\n'); if (css) { const s = el('style', '', css); s.id = 'widget-css'; document.head.append(s); }
   if (solo) { alone(); foot(data); layout(); ink(); clipped(); return; }
   root.classList.toggle('one', !!asked); if (!asked) page.append(first(data)); else if (data.failed) page.append(el('p', 'plain', "The latest isn't loading. Try again in a bit."));
@@ -728,17 +689,19 @@ async function read() {
   year = asked && years[asked]?.elapsed ? asked : asked && !data.failed && !solo ? null : thisYear();
 }
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); press.gl = null; cancelAnimationFrame(shining); shining = 0; }); canvas.addEventListener('webglcontextrestored', () => ink());
+/* Printing waits until the page has stopped gliding */
+const still = f => gliding ? setTimeout(still, 150, f) : f();
 async function start() {
   try { const c = await json(HOME + 'config.json'), hex = o => o && ['ink', 'sky', 'sun', 'land', 'glass', 'paper'].every(k => /^#[0-9a-f]{6}$/i.test(o[k])); if (!list(c.palettes).every(hex) || !list(c.palettes).length) delete c.palettes; Object.assign(config, c); } catch {}
   inkset = config.palettes[(+ask.get('palette') || +config.palette || 1) - 1] || config.palettes[0]; for (const k of ['ink', 'sky', 'sun', 'land', 'glass', 'paper']) root.style.setProperty('--' + k, inkset[k]); root.style.setProperty('--foot', `var(--${inkset.foot?.[0] || 'land'})`); $('meta[name=theme-color]').content = inkset.paper;
   if (config.title) document.title = config.title; if (config.description) $('meta[name=description]').content = config.description;
-  root.classList.toggle('cleanwords', wordsClean()); grain(); await Promise.all([read(), ...['500 40px Sentient', '600 16px "Familjen Grotesk"'].map(f => document.fonts.load(f).catch(() => {}))]); W = root.clientWidth; if (asked && !year && !data.failed) return location.replace(addressOf()); if (asked && year) document.title = `Here's my ${year} in data`; [aim.x, aim.y] = resting(); remake(); await document.fonts.ready; document.fonts.addEventListener('loadingdone', () => { layout(); ink(); });
-  let w = root.clientWidth, h = innerHeight, wait = 0; addEventListener('resize', () => { pin(); clearTimeout(wait); wait = setTimeout(() => { if (root.clientWidth === w && Math.abs(innerHeight - h) < (W < 1240 ? 140 : 8)) return; w = root.clientWidth; h = innerHeight; if (columnsNow() !== shape) return remake(); layout(); ink(); }, 120); });
-  setInterval(() => { if (document.hidden || data.sample) return; const s = $('.say'); if (!s) return; const f = flying(), set = (e, t) => { if (e && e.textContent !== t) { e.textContent = t; return true; } };
+  root.classList.toggle('cleanwords', wordsClean()); grain(); await Promise.all([read(), ...['500 40px Sentient', '600 16px "Familjen Grotesk"'].map(f => document.fonts.load(f).catch(() => {}))]); W = root.clientWidth; if (asked && !year && !data.failed) return location.replace(addressOf()); if (asked && year) document.title = `Here's my ${year} in data`; [aim.x, aim.y] = resting(); remake(); await document.fonts.ready; document.fonts.addEventListener('loadingdone', () => still(() => { layout(); ink(); }));
+  let w = root.clientWidth, h = innerHeight, wait = 0; addEventListener('resize', () => { pin(); clearTimeout(wait); wait = setTimeout(() => { if (root.clientWidth === w && Math.abs(innerHeight - h) < (W < 1240 ? 140 : 8)) return; w = root.clientWidth; h = innerHeight; unglide(); if (columnsNow() !== shape) return remake(); layout(); ink(); }, 120); });
+  setInterval(() => { if (document.hidden || data.sample || gliding) return; const s = $('.say'); if (!s) return; const f = flying(), set = (e, t) => { if (e && e.textContent !== t) { e.textContent = t; return true; } };
     if (started !== !!f) { started = !!f; return remake(); }
     if (!f) { if (set(s, s.textContent.replace(/\d\d:\d\d/, clock()))) again([s]); return; }
     const c = $('.left'), [, a, b] = c.children; if (set(a, span(f.left)) | set(b, `${span(f.gone)} flown`)) again([c]); }, 3e4); let started = !!flying();
-  setInterval(async () => { if (document.hidden || data.sample) return; const was = JSON.stringify(data); await read(); if (asked && !year) return; if (JSON.stringify(data) !== was) remake(); }, 6e5);
+  setInterval(async () => { if (document.hidden || data.sample) return; const was = JSON.stringify(data); await read(); if (asked && !year) return; if (JSON.stringify(data) !== was) still(remake); }, 6e5);
 }
 /* Each widget file adds itself to a list, so one that fails to load or run never takes the page with it */
 const join = f => { try { f(now); } catch (e) { console.error('A widget file stopped:', e); } };

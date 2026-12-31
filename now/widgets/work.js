@@ -1,7 +1,7 @@
 /* Meetings, GitHub, words dictated and published, Claude Code, and tabs. How to write a widget is at the top of travel.js
 
    Each picture is made of the thing it counts:
-     meetings    a table from above. A seat for each month, as wide as its meetings were many, and its hours laid on the table in front of it
+     meetings    the coffee it took
      code        GitHub's own grid of days
      dictated    a mouth, and the words coming out of it
      published   a page of newspaper. Each month's writing is an article, with an initial at its head
@@ -27,14 +27,11 @@
       const m = months(T.months), h = months(T.hoursByMonth), hours = num(T.hours);
       const a = art(`Meetings each month: ${byMonth(m, n0) || 'not known'}.${h.some(v => v !== null) ? ` Hours: ${byMonth(h, n1)}.` : ''}`);
       c.paint((p, q) => {
-        const b = boxOf(a); if (b.h < 34) return; const R = Math.min(b.w, b.h) / 2, x = c.w > 1 ? b.x + b.w - R : b.x + b.w / 2, y = b.y + b.h / 2;
-        const deep = R * .2, table = R - deep - R * .06, i = now.mark, most = Math.max(1, ...m), mostH = Math.max(.1, ...h), turn = TAU / 12, g = p.ink(i, 1);
-        const slab = (r, w, tall, round) => { g.beginPath(); g.roundRect(r, -w / 2, tall, w, Math.min(round, w / 2, tall / 2)); g.fill(); };
-        p.disc(i, x, y, table, .34);
-        for (let k = 0; k < 12; k++) {
-          const mid = (k + .5) * turn - Math.PI / 2, seat = R * turn * (m[k] ? .2 + .62 * m[k] / most : .1); p.ink(i, 1); g.save(); g.translate(x, y); g.rotate(mid);
-          slab(R - deep, seat, m[k] ? deep : deep * .3, deep * .45); if (h[k]) { const long = table * .72 * h[k] / mostH; slab(table - long, table * turn * .5, long, 3); } g.restore();
-        }
+        /* The stack is as wobbly as it can be without falling over, and the last cup is still hot */
+        const b = boxOf(a); if (b.h < 34) return; const i = now.mark, n = c.w > 1 ? 4 : 3, H = Math.min(b.h / (n * .8 + .22), b.w * .27), w = H * 1.42, x = b.x + b.w - w * 2.25, base = b.y + b.h;
+        const cup = (x, y, turn, side, t) => { const g = p.ink(i, t); g.save(); g.translate(x, y); g.rotate(turn); g.beginPath(); g.moveTo(-w / 2, -H * .42); g.lineTo(w / 2, -H * .42); g.quadraticCurveTo(w / 2, H * .42, w * .24, H * .42); g.lineTo(-w * .24, H * .42); g.quadraticCurveTo(-w / 2, H * .42, -w / 2, -H * .42); g.fill(); g.lineWidth = H * .13; g.beginPath(); g.arc(side * w * .5, -H * .08, H * .22, 0, TAU); g.stroke(); g.restore(); };
+        for (let k = 0; k < n; k++) cup(x + [0, .12, -.08, .16][k] * w, base - H * (.45 + k * .8), [0, .07, -.1, .13][k], k % 2 ? -1 : 1, k % 2 ? .5 : 1);
+        const X = x + w * 1.45; cup(X, base - H * .45, 0, 1, 1); const g = p.ink(i, 1); g.lineWidth = Math.max(2, H * .1); g.lineCap = 'round'; for (const k of [-1, 0, 1]) { const s = X + k * w * .27, y = base - H * 1.12, h = H * (k ? .5 : .75); g.beginPath(); g.moveTo(s, y); g.bezierCurveTo(s + H * .22, y - h * .35, s - H * .22, y - h * .65, s, y - h); g.stroke(); }
       });
       return [stat('Meetings', n0(T.total), hours ? `${hours < 100 ? n1(hours) : n0(hours)} ${hours === 1 ? 'hour' : 'hours'}` : null), a];
     },
@@ -48,9 +45,9 @@
     read: c => !num(c.totals.code?.total) ? null : c.totals.code,
     draw(T, c) {
       const m = months(T.months), a = art(`Contributions each month: ${byMonth(m, n0) || 'not known'}`);
-      c.over(put => {
+      c.paint(p => {
         const b = boxOf(a), rows = Math.max(2, Math.min(5, Math.floor(b.h / (b.w / 7) + .03))), pitch = Math.min(b.w / (7 - .16), b.h / (rows - .16)), s = pitch * .84, cols = Math.floor(b.w / pitch + .16); let left = T.total;
-        for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { const k = left > 0 ? GREENS[(j * 7 + i) % 35] : 0; if (k) left--; put(b.x + i * pitch, b.y + b.h - rows * pitch + (pitch - s) + j * pitch, s, s, s * .26, [.1, .3, .52, .75, 1][k]); }
+        for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { const k = left > 0 ? GREENS[(j * 7 + i) % 35] : 0; if (k) left--; const x = b.x + i * pitch, y = b.y + b.h - rows * pitch + (pitch - s) + j * pitch; p.bare(x, y, s, s, s * .26); p.box(now.mark, x, y, s, s, s * .26, [.16, .36, .56, .76, 1][k]); }
       });
       return [stat('GitHub', n0(T.total)), a];
     },
