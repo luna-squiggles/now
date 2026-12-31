@@ -1,0 +1,39 @@
+[build]
+  publish = "."
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+
+# The page is in now/, and always works at /now/. This shows it at / as well.
+# Take it out if the site has a home page of its own.
+[[redirects]]
+  from = "/"
+  to = "/now/index.html"
+  status = 200
+
+# Finished years are at /?year=2026. For /2026 instead, set "yearLinks": "path" in now/config.json
+# and add one of these for each year, with from = "/now/2026" if the page is at /now/.
+# [[redirects]]
+#   from = "/2026"
+#   to = "/now/index.html"
+#   status = 200
+
+# The code behind the page isn't part of the site.
+[[redirects]]
+  from = "/tools/*"
+  to = "/404"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/netlify/*"
+  to = "/404"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/node_modules/*"
+  to = "/404"
+  status = 404
+  force = true

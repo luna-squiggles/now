@@ -34,7 +34,7 @@ const config = {
     { for: 'code', what: 'Contributions', links: [['GitHub', 'https://github.com/']] },
     { for: 'dictated', what: 'Dictation', links: [['Wispr Flow', 'https://wisprflow.ai/']] },
     { for: 'claude', what: 'Messages', links: [['Claude Code', 'https://claude.com/claude-code']] },
-    { for: 'type', what: 'Type', links: [['Sentient', 'https://www.fontshare.com/fonts/sentient'], ['Familjen Grotesk', 'https://fonts.google.com/specimen/Familjen+Grotesk']] },
+    { for: 'type', what: 'Type', links: [['Familjen Grotesk', 'https://fonts.google.com/specimen/Familjen+Grotesk']] },
   ],
 };
 let inkset = config.palettes[0];

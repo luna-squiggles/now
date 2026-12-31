@@ -1,8 +1,8 @@
 @font-face{font-family:"Familjen Grotesk";src:url(assets/FamiljenGrotesk.woff2) format("woff2");font-weight:400 700;font-display:block}
 /* Accented letters for place and track names; only fetched when a page has one */
 @font-face{font-family:"Familjen Grotesk";src:url(assets/FamiljenGrotesk-accents.woff2) format("woff2");font-weight:400 700;font-display:swap;unicode-range:U+00A1-00FF,U+0100-017F,U+0218-021B,U+20AC,U+2026,U+2192}
-/* Fontshare's own file, unchanged. Its licence is in assets/licences. Without it, headings are set in Georgia. */
-@font-face{font-family:Sentient;src:url(assets/Sentient-Medium.woff2) format("woff2");font-weight:500;font-display:block}
+/* Georgia stands in for Sentient, whose licence doesn't let it be passed on. docs/sources.md says how to add it. */
+@font-face{font-family:Sentient;src:local("Georgia");font-weight:500;font-display:block}
 
 /* now.js sets the colours from config.json. Everything sits on four columns, with one gap and one margin. */
 :root{--ink:#1b1533;--paper:#f7f5f1;--edge:40px;--gap:24px;--pad:28px;--round:44px;--serif:Sentient,Georgia,serif}

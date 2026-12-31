@@ -29,7 +29,10 @@ createServer(async (req, res) => {
   }
   const path = join(root, normalize(decodeURIComponent(pathname)));
   if (!path.startsWith(root) || pathname.split('/').some(p => p.startsWith('.'))) return res.writeHead(404).end();
-  return file(res, (await stat(path).catch(() => null))?.isDirectory() ? join(path, 'index.html') : path);
+  const found = await stat(path).catch(() => null), index = found?.isDirectory() && join(path, 'index.html');
+  if (found && (!index || await stat(index).catch(() => null))) return file(res, index || path);
+  // The page is also at / when nothing else is, and a year is at /2026 or /now/2026.
+  return /^\/(now\/)?(20\d\d\/?)?$/.test(pathname) ? file(res, join(root, 'now/index.html')) : res.writeHead(404).end('Not found');
 }).listen(port, '127.0.0.1', () => console.log(`http://localhost:${port}/now/${sample ? ' with invented data' : ''}`));
 
 async function file(res, path) {
