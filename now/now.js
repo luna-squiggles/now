@@ -307,7 +307,7 @@ const rowsOf = cols => root.clientWidth < WIDE ? Infinity : cols / 2;
 /* The cells, in pixels: square, but on a wide screen taller or shorter than that to fill the window. room is what's kept clear above and below the grid, and type is the size of the words */
 function cellsOf(cols) {
   const w = root.clientWidth, edge = w < 620 ? 16 : w < 1280 ? 32 : 40, gap = w < 620 ? 10 : 12, rows = rowsOf(cols), cell = Math.floor((w - 2 * edge - (cols - 1) * gap) / cols * 64) / 64, room = rows > 99 ? edge : Math.max(20, Math.min(40, Math.round(innerHeight * .04)));
-  const row = rows > 99 || solo ? cell : Math.max(cell * .8, Math.min(cell * 1.26, Math.floor((innerHeight - (asked ? 76 + room * .8 : 2 * room) - (rows - 1) * gap) / rows))), least = Math.min(cell, row);
+  const row = rows > 99 || solo ? cell : Math.max(cell * .8, Math.min(cell * (cols > 4 ? 1.26 : 1), Math.floor((innerHeight - (asked ? 76 + room * .8 : 2 * room) - (rows - 1) * gap) / rows))), least = Math.min(cell, row);
   return { cell, row, gap, room, type: least > 230 ? 'roomy' : least < 148 ? 'tiny' : least < 176 ? 'tight' : '' };
 }
 /* '2x1' is two cells wide and one high. 'fullx2' is as wide as the grid and two high; '4x1' is for a strip that leaves room beside it */
@@ -336,7 +336,7 @@ function pack(items, cols, spare = false, most = Infinity) {
     }
     states = next.size > 1500 ? new Map([...next].sort((p, q) => p[1].cost - q[1].cost).slice(0, 1500)) : next; if (!states.size) return null;
   }
-  const end = [...states.values()].filter(q => !q.a && !q.b).sort((p, q) => p.cost - q.cost + (most < 99 ? (q.row - p.row) * 4 : 0))[0]; if (!end) return null;
+  const end = [...states.values()].filter(q => !q.a && !q.b).sort((p, q) => p.cost - q.cost + (most < 99 && N > 5 ? (q.row - p.row) * 4 : 0))[0]; if (!end) return null;
   const out = []; for (let q = end; q.was; q = q.was) out.unshift({ ...items[q.i], size: q.size, row: q.at[0] + 1, col: q.at[1] + 1 }); return { cols, out };
 }
 /* Whatever's there always packs. If a widget's own sizes can't, others are allowed; and one or two alone take fewer columns.
@@ -547,7 +547,7 @@ function move(t) {
   else on = false;
   frame0 = on ? requestAnimationFrame(move) : 0;
 }
-const showFoot = () => { halt(); root.classList.remove('closed'); under(); scrollTo({ top: root.scrollHeight, behavior: 'instant' }); lastY = scrollY; way = 0; };
+const showFoot = () => { halt(); root.classList.remove('closed'); under(); root.classList.remove('snap'); scrollTo({ top: root.scrollHeight, behavior: 'instant' }); lastY = scrollY; way = 0; };
 const open = () => { if (!isShut() || mode === 'open') return; pulled = 0; begin('open'); };
 /* How far the sheet gives under so many pixels of pull: less and less */
 const give = d => { const most = small() ? 190 : 230; return most * (1 - Math.exp(-d / (most * 1.7))); };
@@ -593,22 +593,23 @@ const under = () => { root.classList.toggle('ended', scrollY > innerHeight * .5 
 /* ---------- The page rests on the opening or on the grid, never between them. From the grid down it's free, and on the way back up it stops at the grid first ----------
    For touch that's the browser's own scroll snap, in now.css, which goes on from the finger in one movement. It isn't for wheels and trackpads: it can go back the way
    you came, or fly past the grid. So there one push is one move, and what's left of the push after that is ignored until there's a new one. */
-let wheeling = false, heading = 0, gliding = null, eaten = false, sum = 0, push = { t: 0, m: 0, top: 0, low: 0, way: 0 };
+let wheeling = false, heading = 0, gliding = null, eaten = false, sum = 0, push = { t: 0, m: 0, top: 0, low: 0, way: 0, a: 0 };
 const snaps = () => !asked && !solo && !calm.matches && !!$('.rest'), gridAt = () => { const g = $('.rest'); return g ? Math.round(g.getBoundingClientRect().top - sheet.getBoundingClientRect().top) : 0; };
 function glide(to) {
   if (gliding?.to === to) return; cancelAnimationFrame(gliding?.id); wheeling = true; under(); const from = scrollY, long = 420 + 260 * Math.min(1, Math.abs(to - from) / innerHeight), g = gliding = { to, id: 0 }; let t0 = 0;
   const go = t => { t0 ||= t - 16; const k = Math.min(1, (t - t0) / long); scrollTo({ top: from + (to - from) * (1 - (1 - k) ** 3.4), behavior: 'instant' }); if (k < 1) g.id = requestAnimationFrame(go); else if (gliding === g) gliding = null; }; g.id = requestAnimationFrame(go);
 }
 const unglide = () => { if (gliding) cancelAnimationFrame(gliding.id); gliding = null; eaten = false; };
-/* Is this turn of the wheel the start of a new push? Yes after a pause, the other way, or if they grow again once they've died down */
+/* Is this turn of the wheel the start of a new push? Yes after a pause, the other way, or if they grow again once they've died down. A busy computer can leave pauses in the
+   tail of one push, but there each turn is smaller than the last, so for a second after the last one that still counts as the same push */
 function fresh(d, t) {
-  const p = push, a = Math.abs(d), w = Math.sign(d); if (t - p.t > 140 || w !== p.way) { push = { t, m: a, top: a, low: 0, way: w }; return true; }
-  p.t = t; p.m += (a - p.m) * .4; p.top = Math.max(p.top, p.m); if (p.low) p.low = Math.min(p.low, p.m); else if (p.m < p.top * .6) p.low = p.m; if (p.low && p.m > p.low * 1.9 + 5) { push = { t, m: a, top: a, low: 0, way: w }; return true; } return false;
+  const p = push, a = Math.abs(d), w = Math.sign(d); const gap = t - p.t, tail = gap < 1000 && (a < p.a * .97 || (a < 5 && a <= p.a)); if (w !== p.way || (gap > 140 && !tail)) { push = { t, m: a, top: a, low: 0, way: w, a }; return true; }
+  p.t = t; p.a = a; p.m += (a - p.m) * .4; p.top = Math.max(p.top, p.m); if (p.low) p.low = Math.min(p.low, p.m); else if (p.m < p.top * .6) p.low = p.m; if (p.low && p.m > p.low * 1.9 + 5) { push = { t, m: a, top: a, low: 0, way: w, a }; return true; } return false;
 }
 if (!asked) page.addEventListener('wheel', e => {
   if (!snaps() || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY) || !e.deltaY || (window.visualViewport?.scale || 1) > 1.01) return; if (!wheeling) { wheeling = true; under(); }
-  const d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? innerHeight : 1), first = fresh(d, performance.now()), y = scrollY, g = gridAt(); if (first) { eaten = false; sum = 0; }
-  if (gliding) { e.preventDefault(); if (first && Math.sign(d) !== Math.sign(gliding.to - y) && Math.abs(gliding.to - y) > 1) { eaten = true; glide(d > 0 ? g : 0); } return; }
+  const d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? innerHeight : 1), first = fresh(d, e.timeStamp || performance.now()), y = scrollY, g = gridAt(); if (first) { eaten = false; sum = 0; }
+  if (gliding) { e.preventDefault(); if (first && Math.sign(d) !== Math.sign(gliding.to - y) && Math.abs(gliding.to - y) > 1) { glide(d > 0 ? g : 0); } eaten = true; return; }
   if (eaten) return e.preventDefault();
   if (d > 0 ? y < g - 1 : y > 1 && y <= g + 1) { e.preventDefault(); sum += Math.abs(d); if (sum >= 5) { eaten = true; glide(d > 0 ? g : 0); } }
   else if (d < 0 && y > g && y + d <= g) { e.preventDefault(); eaten = true; scrollTo({ top: g, behavior: 'instant' }); }
@@ -629,17 +630,20 @@ const letGo = e => { clearTimeout(waiting); if (settling) { cancelAnimationFrame
 function settle() {
   /* Let go between the opening and the grid some other way, by the scroll bar say. With less motion it's a jump */
   if (!asked && hand && way && !held && !gliding && !root.classList.contains('snap')) { const y = gridAt(), to = way > 0 ? y : 0; if (y && scrollY > 1 && scrollY < y - 1) return calm.matches ? scrollTo({ top: to, behavior: 'instant' }) : glide(to); }
+  /* A few pixels past the grid is a near miss, so it settles back, if the grid is all on screen */
+  if (snaps() && hand && !held && !gliding && $('#data')?.offsetHeight <= innerHeight + 2) { const y = gridAt(); if (scrollY > y + 1 && scrollY < y + 40 && !atEnd()) glide(y); }
   if (plainFoot || isShut()) return; const shut = shutAt(), open = root.scrollHeight - innerHeight, tall = open - shut, from = scrollY; if (from <= shut + 1) { close(); return under(); } if (held || settling || !hand || !way || from > open - 2 || end.contains(document.activeElement)) return;
   const to = way > 0 && (hand === 'key' || from - shut >= tall * OPEN) ? open : shut, long = 260 + Math.abs(to - from) * .5; let t0 = 0;
   const go = t => { t0 ||= t; const f = Math.min(1, (t - t0) / long); lastY = from + (to - from) * (1 - (1 - f) ** 3); scrollTo({ top: lastY, behavior: 'instant' }); settling = f < 1 ? requestAnimationFrame(go) : 0; if (f === 1 && to === shut) { close(); under(); } }; settling = requestAnimationFrame(go);
 }
 const rest = () => { clearTimeout(waiting); waiting = setTimeout(settle, 'onscrollend' in window ? 160 : 260); };
 addEventListener('scroll', () => {
-  under(); if (settling) return; const d = scrollY - lastY, t = performance.now(), dt = t - lastT; if (Math.abs(d) < 1) { if (up) lift(up); return; } lastY = scrollY; lastT = t; way = Math.sign(d); if (!('onscrollend' in window)) rest(); else clearTimeout(waiting);
+  under(); if (settling) return; const d = scrollY - lastY, t = performance.now(), dt = t - lastT; if (Math.abs(d) < 1) { if (up) lift(up); return; } lastY = scrollY; lastT = t; way = Math.sign(d); if (!('onscrollend' in window) || (wheeling && isShut())) rest(); else clearTimeout(waiting);
   const at = isShut() && atEnd(); if (d > 0) { if (!at || !speeds.length) speeds.push({ t, v: d / Math.max(8, Math.min(dt, 34)) }); speeds = speeds.slice(-4); if (at && !landed) { landed = true; arrive(); } } else speeds = []; if (!at) { landed = false; if (up && mode !== 'open' && d < 0) halt(); }
 }, { passive: true });
 addEventListener('scrollend', () => { if (!settling) rest(); });
 for (const t of ['wheel', 'touchstart', 'pointerdown', 'keydown']) addEventListener(t, letGo, { passive: true });
+addEventListener('wheel', () => { if (isShut()) rest(); }, { passive: true }); // the last turn can come after the scrolling has stopped
 for (const t of ['pointerup', 'keyup']) addEventListener(t, () => { if (!settling) rest(); }, { passive: true });
 /* ---------- Putting it together ---------- */
 /* The place name is as big as it can be: on one line or two, with its feet under the glass */

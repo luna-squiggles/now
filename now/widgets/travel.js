@@ -145,7 +145,7 @@
     id: 'hours', shows: 'flights', sizes: ['1x1', '2x1'], stain: 5,
     read: c => num(c.flights?.hoursInAir) ? c.flights : null,
     draw(F, c) {
-      const days = F.hoursInAir / 24, n = Math.min(60, Math.max(1, Math.ceil(days - .001))), hours = Math.round(F.hoursInAir), late = num(F.minutesLate), words = stat('In the air', n0(hours), late ? `${span(late)} late` : null, hours === 1 ? 'hour' : 'hours');
+      const days = F.hoursInAir / 24, n = Math.min(60, Math.max(1, Math.ceil(days - .001))), hours = Math.round(F.hoursInAir), late = num(F.minutesLate), short = F.hoursInAir < 1, words = stat('In the air', n0(short ? Math.max(1, Math.round(F.hoursInAir * 60)) : hours), late ? `${span(late)} late` : null, short ? 'min' : hours === 1 ? 'hour' : 'hours');
       c.paint((p, q) => {
         const pad = parseFloat(getComputedStyle(words).marginLeft) + now.boxOf(words).x - q.x, wide = c.w > 1, X = wide ? q.x + q.w * .42 : q.x + pad, Y = wide ? q.y + pad : under(words), W = q.x + q.w - pad - X, H = q.y + q.h - pad - Y; let best = null;
         for (let cols = 1; cols <= n; cols++) { const rows = Math.ceil(n / cols), h = Math.min((H + 7) / rows - 7, ((W + 7) / cols - 7) / .7); if (!best || h > best.h) best = { cols, h }; }

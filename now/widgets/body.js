@@ -24,6 +24,7 @@
     const d = raw(T.days).map(num), m = monthsOf(T), days = n => Array.from({ length: n }, (_, i) => d[i] ?? null), mean = a => { const k = a.filter(v => v !== null); return k.length ? k.reduce((x, y) => x + y, 0) / k.length : null; }, weeks = n => Array.from({ length: n }, (_, i) => mean(d.slice(i * 7, i === 51 ? 366 : i * 7 + 7)));
     /* While the year is young the lugs are bigger, so the first few days show */
     const [all, cols, each] = !d.length ? [m, 1, 'month'] : d.length <= 14 ? [days(14), 1, 'day'] : size === '1x1' ? (d.length <= 84 ? [weeks(12), 1, 'week'] : [m, 1, 'month']) : d.length <= 60 ? [days(60), 3, 'day'] : size === '2x1' ? [weeks(52), 2, 'week'] : d.length <= 184 ? [days(184), 4, 'day'] : [days(366), 7, 'day'];
+    if (d.filter(Boolean).length < 3) all.fill(null); // one or two by themselves only look like a stain
     return { feet: [all.slice(0, all.length / 2), all.slice(all.length / 2)], cols, each, top: Math.max(1, ...all.map(v => v || 0)) };
   }
   now.widget({

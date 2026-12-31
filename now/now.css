@@ -31,7 +31,7 @@ html:not(.one) #page:has(.rest){padding-bottom:0}.rest:has(.map){padding-bottom:
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .inked ::selection{background:color-mix(in srgb,var(--ink) 28%,transparent)}
 h1,h2,h3{font:500 30px/1.12 var(--serif);text-wrap:balance}
-p,li{text-wrap:pretty}ul{list-style:none}a{color:inherit}.inked #page a{text-decoration:none}
+p,li{text-wrap:pretty}ul,ol{list-style:none}a{color:inherit}.inked #page a{text-decoration:none}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:left}
 :focus-visible{outline:3px solid var(--ink);outline-offset:3px;border-radius:12px}
 .big{font:500 74px/1 var(--serif);white-space:nowrap}
@@ -53,7 +53,7 @@ section{padding-inline:var(--edge)}
 .numbers{--snug:12px;padding-top:20px}.rest .numbers{min-height:100svh;padding-block:var(--room);display:grid;align-content:center}.numbers .top{margin-bottom:12px;min-height:44px}.numbers+.map{padding-top:84px}.rest .numbers+.map{padding-top:24px}
 .grid{display:grid;grid-template-columns:repeat(var(--c),var(--cell));grid-auto-rows:var(--row,var(--cell));gap:var(--snug)}
 .tile{position:relative;min-width:0;min-height:0;border-radius:26px;padding:19px;display:flex;flex-direction:column;gap:9px;font-size:16px;line-height:1.2}
-.stat{min-width:0;flex:none}.value{font:500 46px/1 var(--serif);white-space:nowrap;font-variant-numeric:lining-nums;margin:5px 0 4px}.tile .big{font:inherit}.unit{font-size:.5em}.line{text-wrap:balance}
+.stat{min-width:0;flex:none}.tile .label{white-space:nowrap}.value{font:500 46px/1 var(--serif);white-space:nowrap;font-variant-numeric:lining-nums;margin:5px 0 4px}.tile .big{font:inherit}.unit{font-size:.5em}.line{text-wrap:balance}
 .alone{padding-top:26px!important}.alone>p{margin-bottom:10px}b{font-weight:inherit}
 /* A song's whole box is its link. A widget can ask for the same with class: 'link' */
 .song{position:relative}.song a::after,.link a::after{content:"";position:absolute;inset:0;border-radius:inherit}.song a:focus-visible,.link a:focus-visible{outline:none}:is(.song,.link):has(a:focus-visible){outline:3px solid var(--ink);outline-offset:3px}

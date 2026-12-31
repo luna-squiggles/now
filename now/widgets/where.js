@@ -6,7 +6,7 @@
               On a phone, where a row only has two or three, that only holds along each row.
    COLOURS    The palette's own, by the order I first went to each country, over every year, so they never change. */
 (window.NOW ||= []).push(now => {
-  const { el, str, list, and, isDay, stat, n0, niceDay, many } = now, { min, max, floor, ceil, round, hypot, sqrt } = Math;
+  const { el, str, list, and, isDay, stat, n0, niceDay, many, the } = now, { min, max, floor, ceil, round, hypot, sqrt } = Math;
 
   /* ---------- Reading ---------- */
   const codeOK = c => /^[A-Z]{2}$/.test(c);
@@ -21,7 +21,7 @@
   /* ---------- Colours ---------- */
   const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255), hex = c => '#' + c.map(v => round(max(0, min(1, v)) * 255).toString(16).padStart(2, '0')).join(''), mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), white = [1, 1, 1];
   const lum = c => c.map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((s, v, i) => s + v * [.2126, .7152, .0722][i], 0), clear = c => (lum(c) + .05) / (lum(rgb(now.inks.ink)) + .05);
-  const pale = c => { while (clear(c) < 6) c = mix(c, white, .06); return c; }, kept = new Map(), MOST = 18; // words have to read on every one of them
+  const pale = c => { while (clear(c) < 7.8) c = mix(c, white, .06); return c; }, kept = new Map(), MOST = 18; // words have to read on every one of them
   /* As far from each other as they'll go: the palette's own first, with "more" from config.json, then always the one least like those already in use. Worked out once. */
   function colours() {
     const K = now.inks, key = K.name || K.stains?.join() || ''; if (kept.has(key)) return kept.get(key); const P = rgb(K.paper), I = [K.sky, K.sun, K.land].map(rgb), out = []; let own = [], pool = [];
@@ -80,7 +80,7 @@
       id: 'countries', shows: 'countries', css, sizes, read: () => G,
       draw(G, c) {
         const nth = order(), box = el('div'), ol = el('ol'), items = new Map(G.map(g => { const e = el('li', '', stat(g.name, n0(g.days), and(g.cities) || ' ', g.days === 1 ? 'day' : 'days')); if (g.from) e.append(el('p', 'sr', g.from === g.to ? niceDay(g.from) : `${niceDay(g.from)} to ${niceDay(g.to)}`)); ol.append(e); return [g, { e, at: e.querySelector('.line') }]; }));
-        box.append(ol, el('p', 'sr', `In all: ${and(c.Y.countries.map(q => `${q.name}, ${many(q.days, 'day')}`))}`));
+        box.append(ol, el('p', 'sr', `In all: ${and(c.Y.countries.map(q => `${many(q.days, 'day')} in ${the(q.name)}`))}`));
         c.glass(q => {
           const P = rowsOf(G, q.w, q.h, c.cols) || { h: q.h, s: 6, z: scale(c.cols), rows: [G.map(g => ({ g, w: (q.w - 6 * (G.length - 1)) / G.length }))] }, z = P.z, blocks = [], joins = [], rows = [], r = G.length > 1 ? min(P.h * .27, 44) : q.r;
           P.rows.forEach((row, j) => { let x = 0; const y = j * (P.h + P.s), here = row.map(({ g, w }) => { const b = { x, y, w, h: P.h, r: min(r, w * .42), tint: colour(nth.get(g.code)), g }; x += w + P.s; return b; }); rows.push(here); blocks.push(...here);
@@ -89,7 +89,7 @@
           rows.slice(1).forEach((low, j) => { const a = rows[j][0], w = min(a.w, low[0].w) * .4; joins.push({ x: r, y: a.y + a.h - r, w, h: P.s + 2 * r, r: 1 }); });
           /* The words sit in the middle of a low block, and where they do in any other widget in a tall one. Cities are only there if a whole row of them has room to spare */
           for (const row of rows) {
-            const own = row.map(b => ({ b, ...items.get(b.g) })), line = z.sub * 1.2 + 4, roomFor = P.h - z.tall - line >= 2 * z.pad; for (const { b, e, at } of own) { at.hidden = false; const p = Math.min(max(z.pad, (P.h - z.tall) / 2), z.pad * 1.35); Object.assign(e.style, { left: b.x + min(p, max(z.pad, (b.w - least(b.g, z)) / 2 + z.pad)) + 'px', top: b.y + (P.h - z.tall < 3.2 * z.pad ? (P.h - z.tall) / 2 : p) + 'px' }); }
+            const own = row.map(b => ({ b, ...items.get(b.g) })), line = z.sub * 1.2 + 4, roomFor = P.h - z.tall - line >= 2 * z.pad; for (const { b, e, at } of own) { at.hidden = false; const p = blocks.length < 2 ? z.pad : Math.min(max(z.pad, (P.h - z.tall) / 2), z.pad * 1.35); Object.assign(e.style, { left: b.x + min(p, max(z.pad, (b.w - least(b.g, z)) / 2 + z.pad)) + 'px', top: b.y + (P.h - z.tall < 3.2 * z.pad ? (P.h - z.tall) / 2 : p) + 'px' }); }
             const all = roomFor && own.every(({ b, at }) => b.g.cities.length && at.scrollWidth <= b.w - 2 * z.pad); for (const { at } of own) at.hidden = !all;
           }
           return { blocks, joins, soft: 12 };
