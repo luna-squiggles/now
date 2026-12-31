@@ -18,7 +18,8 @@ const config = {
   units: { distance: 'km', temperature: 'C' },
   cubes: ['flight', 'location', 'weather', 'steps', 'countries', 'cities', 'days', 'flights', 'music', 'films', 'meetings', 'writing', 'code', 'tabs', 'climbed', 'dictated', 'claude'],
   blogHosts: [], // where links to blog posts may go, such as "blog.example.com"
-  /* The credits at the foot of the page. Each is shown only while its data is. Open-Meteo's licence needs its links kept. */
+  /* The credits at the foot of the page. Each is shown only while its data is. Open-Meteo's licence needs its links kept.
+     "profiles" in config.json points a credit at your own page instead, e.g. {"films": "https://letterboxd.com/you/"}. */
   sources: [
     { for: 'weather', what: 'Weather', links: [['Open-Meteo', 'https://open-meteo.com/'], ['CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/']] },
     { for: 'flights', what: 'Flights', links: [['Flighty', 'https://flighty.com/']] },
@@ -507,7 +508,7 @@ function theMap() {
 function foot(d) {
   const any = k => Object.values(years).some(y => y.totals[k]), used = { weather: weatherNow(d), steps: d.steps || any('steps'), flights: d.flights?.latest || flying() || $('.map'), map: $('.map'), climbed: d.climbed?.peak || any('climbed'), dictated: d.dictated || any('dictated'), claude: d.claude || any('claude'), music: d.music || any('music'), films: d.films || any('films'), meetings: d.meetings || any('meetings'), granola: shows('meetings') && list(d.meetings?.sources).includes('granola'), writing: d.writing?.words || any('writing'), code: d.code || any('code'), type: true };
   const web = u => { try { return new URL(u).protocol === 'https:' ? u : null; } catch { return null; } }, ul = el('dl', 'credits');
-  for (const s of list(config.sources)) if (used[s.for] && (s.for === 'map' || s.for === 'type' || s.for === 'granola' || shows(s.for))) ul.append(el('div', '', el('dt', '', str(s.what, 40)), ...list(s.links).map(([t, u]) => el('dd', '', linked(str(t, 60), web(u))))));
+  for (const s of list(config.sources)) if (used[s.for] && (s.for === 'map' || s.for === 'type' || s.for === 'granola' || shows(s.for))) ul.append(el('div', '', el('dt', '', str(s.what, 40)), ...list(s.links).map(([t, u], i) => [t, (!i && config.profiles?.[s.for]) || u]).map(([t, u]) => el('dd', '', linked(str(t, 60), web(u))))));
   const t = dayOf(d.updatedAt), last = el('div', 'last'); if (d.sample) last.append(el('p', '', 'Sample data. None of this is real.')); if (t) last.append(el('p', '', old(t) ? `Last updated on ${niceDay(t)}` : `Updated on ${niceDay(t)}`));
   try { const u = new URL(config.homeUrl, location.href); if (/^https?:$/.test(u.protocol)) { const a = el('a', '', u.hostname); a.href = u.href; last.append(el('p', '', a)); } } catch {}
   end.textContent = ''; end.append(el('h2', '', 'Acknowledgements and sources'), ul, last);
