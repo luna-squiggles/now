@@ -16,6 +16,7 @@
          css: `.w-steps .line { ... }`,      // start every rule with .w-<id>
          cases: { most: {...}, least: {...} },   // optional: other values for v, to preview the longest and shortest
          stain: 2,                           // optional: the glass colour it would like, 0 to 5. It gets another if a neighbour has it
+         keep: true,                         // optional: always that colour, for a picture that only works on it. Its neighbours get out of the way
          class: 'link',                      // optional: 'link' makes the whole block the target of the <a> inside it
        });
      });
@@ -46,6 +47,7 @@
    and in draw() only:
      c.size, c.w, c.h, c.cols, c.phone     '2x1', 2, 1, 6, false
      c.paint(fn)   print something. c.glass(fn)   cut the glass to another shape
+     c.over((put, q) => put(x, y, w, h, radius, strength))   small crisp shapes in the dark ink, on top of the glass like the words. strength is 0 to 1
 
    PAINT. fn(p, q): q is the widget's box {x, y, w, h} in page pixels, so draw from q.x, q.y. It's clipped to the widget. To print beside
    an element of your own, use now.boxOf(element) for its box. Ink goes under the glass, which bends it near the edges.
@@ -111,7 +113,7 @@
 
   /* The year's distance, wound round the Earth: one loop of the line is once round the equator, and it stops where you have got to. */
   now.widget({
-    id: 'distance', shows: 'flights', sizes: { any: ['2x1', '1x1'], 2: ['1x1', '2x1'] }, stain: 0,
+    id: 'distance', shows: 'flights', sizes: ['1x1', '2x1'], stain: 0,
     read: c => num(c.flights?.distanceKm) ? c.flights : null,
     draw(F, c) {
       const [n, unit] = split(dist(F.distanceKm)), turns = F.distanceKm / EARTH, words = stat('Distance', n, c.w > 1 && turns >= .1 ? `${n1(turns)}x around the world` : null, unit);

@@ -4,7 +4,8 @@
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const monthsOf = T => Array.from({ length: 12 }, (_, i) => num(raw(T.months)[i]));
   const raw = a => Array.isArray(a) ? a : []; // list() drops the nulls, and a day or a month that wasn't measured has to keep its place
-  const cut = (t, n) => { if (t.length <= n) return t; const a = t.slice(0, n - 1), b = a.replace(/[\s,.:;-]+\S*$/, ''); return (b.length > n * .6 ? b : a.trimEnd()) + '…'; };
+  /* Names are never cut short. As many as go in so many lines, at about so many letters to a line, and always at least one */
+  const fits = (a, wide, lines) => { let n = 0; return a.filter((t, i) => (n += Math.ceil(t.length / wide)) <= lines || !i); };
   /* Take ink away along a line or a shape */
   const erase = p => { const g = p.x; g.globalCompositeOperation = 'source-over'; g.fillStyle = g.strokeStyle = '#000'; return g; };
 
@@ -22,7 +23,7 @@
   function tread(T, size) {
     const d = raw(T.days).map(num), m = monthsOf(T), days = n => Array.from({ length: n }, (_, i) => d[i] ?? null), mean = a => { const k = a.filter(v => v !== null); return k.length ? k.reduce((x, y) => x + y, 0) / k.length : null; }, weeks = n => Array.from({ length: n }, (_, i) => mean(d.slice(i * 7, i === 51 ? 366 : i * 7 + 7)));
     /* While the year is young the lugs are bigger, so the first few days show */
-    const [all, cols, each] = !d.length ? [m, 1, 'month'] : size === '1x1' ? (d.length <= 84 ? [weeks(12), 1, 'week'] : [m, 1, 'month']) : d.length <= 60 ? [days(60), 3, 'day'] : size === '2x1' ? [weeks(52), 2, 'week'] : d.length <= 184 ? [days(184), 4, 'day'] : [days(366), 7, 'day'];
+    const [all, cols, each] = !d.length ? [m, 1, 'month'] : d.length <= 14 ? [days(14), 1, 'day'] : size === '1x1' ? (d.length <= 84 ? [weeks(12), 1, 'week'] : [m, 1, 'month']) : d.length <= 60 ? [days(60), 3, 'day'] : size === '2x1' ? [weeks(52), 2, 'week'] : d.length <= 184 ? [days(184), 4, 'day'] : [days(366), 7, 'day'];
     return { feet: [all.slice(0, all.length / 2), all.slice(all.length / 2)], cols, each, top: Math.max(1, ...all.map(v => v || 0)) };
   }
   now.widget({
@@ -33,7 +34,7 @@
       pic.setAttribute('role', 'img'); pic.setAttribute('aria-label', `Two shoe prints, with the tread drawn from each ${k.each}'s steps`);
       c.paint(p => {
         const q = now.boxOf(pic);
-        if (c.w > 1) { const h = q.h - 4, w = h * .385; [0, 1].forEach(i => sole(p, q.x + q.w - w - (1 - i) * w * 1.1, q.y + (i ? 0 : q.h - h), w, h, !!i, k.feet[i], k.cols, k.top)); return; }
+        if (c.w > 1) { const h = Math.min(q.h - 4, (q.w - 6) / .81), w = h * .385; [0, 1].forEach(i => sole(p, q.x + q.w - w - (1 - i) * w * 1.1, q.y + (i ? 0 : q.h - h), w, h, !!i, k.feet[i], k.cols, k.top)); return; }
         const L = Math.min(q.w * .64, q.h * 1.15), w = Math.min(L * .43, q.h * .49); [0, 1].forEach(i => { const g = p.x; g.save(); g.translate(q.x + (i ? q.w - L : 0), q.y + (i ? q.h - w : 0)); g.rotate(Math.PI / 2); g.translate(0, -L); sole(p, 0, 0, w, L, !!i, k.feet[i], k.cols, k.top); g.restore(); });
       });
       return [stat('Steps', n0(T.total), num(T.dailyAverage) && T.dailyAverage < T.total ? `${n0(T.dailyAverage)} a day` : null), pic];
@@ -90,8 +91,8 @@
     draw({ T, song: S, artists }, c) {
       const months = T ? monthsOf(T).filter(v => v > 0) : [], art = S?.art ? now.photo(S.art) : null, pic = el('div', 'disc'), wide = c.w > 1;
       c.paint(p => { const b = now.boxOf(pic); if (!wide) return rising(p, b, months, art); const R = Math.min(b.w, b.h) / 2; record(p, b.x + b.w - R, b.y + b.h / 2, R, months, art); });
-      const names = (a, n) => el('ol', 'names', ...a.slice(0, n).map(t => el('li', '', cut(t, wide ? 18 : 14))));
-      const words = T ? stat('Music', n0(T.total), null, Math.round(T.total) === 1 ? 'hour' : 'hours') : artists.length ? el('div', 'stat', el('p', 'label', 'All-time top artists'), names(artists, wide ? 3 : 2)) : el('div', 'stat', el('p', 'label', 'Last played'), el('p', 'names', now.linked(cut(S.title, wide ? 34 : 24), S.href)), S.by ? el('p', 'line', cut(S.by, 24)) : null);
+      const names = (a, n) => el('ol', 'names', ...fits(a.slice(0, n), wide ? 17 : 13, n + 1).map(t => el('li', '', t)));
+      const words = T ? stat('Music', n0(T.total), null, Math.round(T.total) === 1 ? 'hour' : 'hours') : artists.length ? el('div', 'stat', el('p', 'label', 'All-time top artists'), names(artists, wide ? 3 : 2)) : el('div', 'stat', el('p', 'label', 'Last played'), el('p', 'names', now.linked(S.title, S.href)), S.by ? el('p', 'line', S.by) : null);
       return [words, pic];
     },
     css: `.w-music .disc{flex:1;min-height:0;min-width:0;align-self:stretch}.w-music .names{font:500 1.35em/1.22 var(--serif);margin:5px 0 3px}.w-music[data-size="2x1"]{flex-direction:row}.w-music[data-size="2x1"] .names{max-width:11em}`,
@@ -108,8 +109,8 @@
     id: 'films', shows: 'films', sizes: ['1x1', '2x1'], stain: 5,
     read: c => num(c.totals.films?.total) ? { T: c.totals.films, seen: list(c.data.films?.recent).filter(f => str(f?.title, 200) && String(f.watchedOn || '').slice(0, 4) === c.year).map(f => ({ title: str(f.title, 90), stars: num(f.rating), url: now.safe(f.url, 'film') })) } : null,
     draw({ T, seen }, c) {
-      const rows = c.size === '1x1' ? [] : seen.slice(0, 3), screen = el('div', 'screen', stat('Films', n0(T.total))), room = el('div', 'room');
-      if (rows.length) screen.append(el('ul', '', ...rows.map(f => el('li', '', now.linked(cut(f.title, 20), f.url)))));
+      const rows = c.size === '1x1' ? [] : fits(seen.map(f => f.title), 18, 4), screen = el('div', 'screen', stat('Films', n0(T.total))), room = el('div', 'room');
+      if (rows.length) screen.append(el('ul', '', ...rows.slice(0, 4).map(t => el('li', '', now.linked(t, seen.find(f => f.title === t).url)))));
       room.setAttribute('role', 'img'); room.setAttribute('aria-label', `A cinema with ${n0(T.total)} ${T.total === 1 ? 'seat' : 'seats'} taken`);
       c.paint((p, q) => {
         const e = Math.min(14, q.h * .07), b = now.boxOf(screen); p.box(now.mark, q.x + e, q.y + e, q.w - 2 * e, q.h - 2 * e, 12, 1); p.bare(b.x, b.y, b.w, b.h, 8); // clear of the glass's rounded edge, which would smear it
@@ -117,7 +118,7 @@
       });
       return [screen, room];
     },
-    css: `html .w-films{padding:12%;gap:6px}html .w-films[data-size="2x1"]{padding:6%}.w-films .screen{flex:none;padding:3px 7px;display:flex;justify-content:space-between;gap:14px;min-height:56%}.w-films .room{flex:1;min-height:0}.w-films li{white-space:nowrap}.w-films ul{padding-top:3px;line-height:1.4}`,
+    css: `html .w-films{padding:12%;gap:6px}html .w-films[data-size="2x1"]{padding:6%}.w-films .screen{flex:none;padding:3px 7px;display:flex;justify-content:space-between;gap:14px;min-height:56%}.w-films .stat{flex:0 1 auto;max-width:100%}.w-films .room{flex:1;min-height:0}.w-films ul{padding-top:2px;line-height:1.2;display:flex;flex-direction:column;gap:3px}.w-films li{text-wrap:balance;overflow-wrap:anywhere;max-width:10em}`,
     cases: { lopsided: { T: { total: 1, since: null, until: null }, seen: [{ title: 'The Slow Ferry to an Invented Island', stars: 2.5 }] }, sixty: { T: { total: 60, since: null, until: null }, seen: [{ title: 'The Extraordinarily Long Title of an Invented Film, Part Two', stars: 5 }, { title: 'Salt Marsh', stars: 4 }, { title: 'Two Tickets to Nowhere', stars: null }, { title: 'A Kiln in Winter', stars: 3.5 }] }, most: { T: { total: 365, since: null, until: null }, seen: [] }, least: { T: { total: 1, since: null, until: null }, seen: [{ title: 'Salt Marsh', stars: 4.5 }] } },
   });
 });

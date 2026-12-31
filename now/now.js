@@ -241,7 +241,9 @@ function type(p, R) {
     for (const m of n.data.matchAll(/\S+/g)) put(m.index, m.index + m[0].length);
   }
 }
-const draw = r => { const a = new Plate(r, press.k), b = new Plate(r, press.k); for (const f of paints) f(a); type(b, r); return [a.c, b.c]; };
+/* Flat tints of the dark ink, laid on top of the glass with the words */
+let tops = []; const tint = x => (a, b, w, h, r, t) => { const v = Math.round(255 * t); x.fillStyle = `rgb(0,${v},${v})`; x.beginPath(); x.roundRect(a, b, w, h, r); x.fill(); };
+const draw = r => { const a = new Plate(r, press.k), b = new Plate(r, press.k); for (const f of paints) f(a); b.x.globalCompositeOperation = 'lighter'; for (const f of tops) f(tint(b.x)); type(b, r); return [a.c, b.c]; };
 
 
 /* ---------- First screen ---------- */
@@ -267,6 +269,7 @@ function first(d) {
   if (M) cubes.push(cube(M.title.length > 24 ? 'song long' : 'song', M.lead, linked(M.title.length > 64 ? M.title.slice(0, 62).replace(/\s+\S*$/, '') + '…' : M.title, M.href), M.by));
   cubes = cubes.slice(0, 4);
   const h1 = el('h1', '', el('span', 'say', say + ' '), el('span', 'place under', place)), e = el('section', 'first', h1); if (d.failed) e.append(el('p', 'now', "The latest isn't loading. Try again in a bit."));
+  else if (year) { const a = el('a', '', 'Scroll down for my year in data'); a.href = '#data'; a.addEventListener('click', q => { const t = $('#data'); if (!t) return; q.preventDefault(); t.scrollIntoView({ behavior: calm.matches ? 'instant' : 'smooth' }); t.focus({ preventScroll: true }); }); e.append(el('p', 'now', a)); }
   if (cubes.length) { const c = el('div', 'cubes', ...cubes); c.style.setProperty('--n', cubes.length); c.dataset.n = cubes.length; e.append(c); }
   paints.push(p => sky(p, boxOf(e), T, up));
   return e;
@@ -288,7 +291,7 @@ const specs = [], suppliers = [];
 const now = {
   widget: s => { specs.push(s); }, widgets: f => { suppliers.push(f); },
   el, str, num, list, n0, n1, many, the, and, isDay, niceDay, inUTC, today, span, dist, split, safe, linked, stat, old, dayOf, config,
-  SKY, SUN, LAND, INKS, chip, halftone, photo: src => { photo(src); return art.get(src); }, boxOf, get mark() { return markInk(); }, get inks() { return inkset; }, get years() { return years; },
+  SKY, SUN, LAND, INKS, cellsOf: n => cellsOf(n || columnsNow()), chip, halftone, photo: src => { photo(src); return art.get(src); }, boxOf, get mark() { return markInk(); }, get inks() { return inkset; }, get years() { return years; },
 };
 /* What a widget is told about the year that's been picked, and about itself */
 function context(more = {}) {
@@ -298,9 +301,15 @@ function context(more = {}) {
     ...more,
   };
 }
-const columnsNow = () => { const w = root.clientWidth; return w < 740 ? 2 : w < 940 ? 4 : w < 1240 ? 6 : 8; };
+const WIDE = 1120, columnsNow = () => { const w = root.clientWidth; return w < 740 ? 2 : w < 940 ? 4 : w < WIDE ? 6 : 8; };
 /* On a wide screen the grid is this many rows at most, so all of it is on screen at once */
-const rowsOf = cols => root.clientWidth < 1240 ? Infinity : cols / 2;
+const rowsOf = cols => root.clientWidth < WIDE ? Infinity : cols / 2;
+/* The cells, in pixels: square, but on a wide screen taller or shorter than that to fill the window. room is what's kept clear above and below the grid, and type is the size of the words */
+function cellsOf(cols) {
+  const w = root.clientWidth, edge = w < 620 ? 16 : w < 1280 ? 32 : 40, gap = w < 620 ? 10 : 12, rows = rowsOf(cols), cell = Math.floor((w - 2 * edge - (cols - 1) * gap) / cols * 64) / 64, room = rows > 99 ? edge : Math.max(20, Math.min(40, Math.round(innerHeight * .04)));
+  const row = rows > 99 || solo ? cell : Math.max(cell * .8, Math.min(cell * 1.26, Math.floor((innerHeight - (asked ? 76 + room * .8 : 2 * room) - (rows - 1) * gap) / rows))), least = Math.min(cell, row);
+  return { cell, row, gap, room, type: least > 230 ? 'roomy' : least < 148 ? 'tiny' : least < 176 ? 'tight' : '' };
+}
 /* '2x1' is two cells wide and one high. 'fullx2' is as wide as the grid and two high; '4x1' is for a strip that leaves room beside it */
 const sizeOf = (z, cols) => { const m = /^([1-7]|full)x([1-6])$/.exec(z); if (!m || (m[1] !== 'full' && (+m[2] > 2 || +m[1] > cols))) return null; return [m[1] === 'full' ? cols : +m[1], +m[2]]; };
 const sizesOf = (s, cols) => Array.isArray(s.sizes) ? s.sizes : s.sizes?.[cols] || s.sizes?.any || ['1x1', '2x1'];
@@ -347,14 +356,14 @@ function present() {
 const tileR = () => W < 620 ? 20 : 26;
 function widget({ s, v, size, row, col }, cols) {
   const [w, h] = sizeOf(size, cols), e = el('div', `tile glass w-${s.id}${s.class ? ' ' + s.class : ''}`), mine = [];
-  try { const inside = s.draw(v, context({ size, w, h, cols, paint: f => mine.push(f), glass: f => { e.shape = f; e.classList.add('shaped'); } })); if (!inside) return null; e.append(...[inside].flat().filter(Boolean)); } catch (x) { console.error(s.id, x); return null; }
-  e.dataset.size = size; e.style.gridArea = `${row || 'auto'} / ${col || 'auto'} / span ${h} / span ${w}`; e.stain = s.stain;
+  try { const inside = s.draw(v, context({ size, w, h, cols, paint: f => mine.push(f), over: f => tops.push(put => f(put, boxOf(e))), glass: f => { e.shape = f; e.classList.add('shaped'); } })); if (!inside) return null; e.append(...[inside].flat().filter(Boolean)); } catch (x) { console.error(s.id, x); return null; }
+  e.dataset.size = size; e.style.gridArea = `${row || 'auto'} / ${col || 'auto'} / span ${h} / span ${w}`; e.stain = s.stain; e.keep = s.keep === true;
   if (mine.length) paints.push(p => { const q = boxOf(e), x = p.x; x.save(); x.beginPath(); x.roundRect(q.x, q.y, q.w, q.h, tileR()); x.clip(); for (const f of mine) { x.save(); try { f(p, q); } catch (z) { console.error(s.id, z); } x.restore(); } x.restore(); });
   return e;
 }
-/* Everything about the year, in one grid under its heading */
+/* Everything about the year, in one grid. At home it's only the squares, and the heading is there to be read aloud */
 function theGrid() {
-  const q = packed(present(), columnsNow()); if (!q && !asked) return null; const e = el('section', 'numbers', el('div', 'top', el(asked ? 'h1' : 'h2', '', `Here's my ${year} in data`), otherYears()));
+  const q = packed(present(), columnsNow()); if (!q && !asked) return null; const e = el('section', 'numbers', asked ? el('div', 'top', el('h1', '', `Here's my ${year} in data`), otherYears()) : el('h2', 'sr', `My ${year} in data`)); e.id = 'data'; e.tabIndex = -1;
   if (q) { const g = el('div', 'grid', ...q.out.map(t => widget(t, q.cols))); g.style.setProperty('--c', q.cols); e.append(g); } return e;
 }
 /* ?widget=steps shows one widget by itself at each of its sizes, and again for each of its test cases */
@@ -422,10 +431,10 @@ function addressOf(y) {
   const u = new URL(HERE, location.origin); if (sample !== null) for (const [k, v] of ask) if (k !== 'year') u.searchParams.set(k, v);
   if (y && config.yearLinks === 'path' && sample === null) u.pathname += y; else if (y) u.searchParams.set('year', y); return u.href;
 }
-/* One plain link each way: to the years that are over, and back to now */
+/* The way to the years that are over is in the foot, and on their own pages it's at the top, with the way back to now */
+const pastYears = () => Object.keys(years).filter(y => y !== year && y < thisYear() && years[y].elapsed);
 function otherYears() {
-  const to = (text, y) => { const a = el('a', '', text); a.href = addressOf(y); return a; }, now = thisYear(), links = Object.keys(years).filter(y => y !== year && y < now && years[y].elapsed).map(y => to(y, y)); if (asked) links.push(to('Now'));
-  if (!links.length) return null; const n = el('nav', 'years', ...links); n.setAttribute('aria-label', 'Other years'); return n;
+  const to = (text, y) => { const a = el('a', '', text); a.href = addressOf(y); return a; }, n = el('nav', 'years', ...pastYears().map(y => to(y, y)), to('Now')); n.setAttribute('aria-label', 'Other years'); return n;
 }
 /* ---------- The flight map: land printed in one ink, and every route over it in another ---------- */
 let land = null; // [[x, y, dx, dy...]] in tenths of a degree, from Natural Earth
@@ -477,7 +486,7 @@ function frame({ ways }, b, pad, narrow) {
 function theMap() {
   const Y = years[year]; if (!Y || !shows('flights') || !Array.isArray(Y.flights?.routes) || !Object.values(years).some(y => list(y.flights?.routes).length)) return null;
   const F = Y.flights, R = readRoutes(F), done = Y.elapsed >= Y.total, n = num(F.count) ?? R.ways.reduce((s, w) => s + w.n, 0), e = el('section', 'map'), m = el('div', 'chartmap'), tags = [];
-  e.append(el('div', 'top', el('h2', '', n ? 'Where I flew' : done ? 'No flights' : 'No flights yet')), m);
+  e.append(el('div', asked ? 'top' : 'sr', el('h2', '', n ? 'Where I flew' : done ? 'No flights' : 'No flights yet')), m);
   if (R.ways.length) { const ul = el('ul', 'sr'); for (const w of [...R.ways].reverse()) { const c = q => R.ports.find(p => p.code === q).city; ul.append(el('li', '', `${c(w.a)} and ${c(w.b)}, ${many(w.n, 'flight')}`)); } m.append(ul); }
   for (const p of R.ports) { const t = el('span', 'tag', p.code); t.setAttribute('aria-hidden', 'true'); tags.push(t); m.append(t); }
   if (!R.ways.length) e.classList.add('empty');
@@ -506,44 +515,137 @@ function theMap() {
 }
 /* ---------- The foot of the page. It lies flat and unprinted under the sheet, and lifting the sheet uncovers it ---------- */
 function foot(d) {
-  const any = k => Object.values(years).some(y => y.totals[k]), used = { weather: weatherNow(d), steps: d.steps || any('steps'), flights: d.flights?.latest || flying() || $('.map'), map: $('.map'), climbed: d.climbed?.peak || any('climbed'), dictated: d.dictated || any('dictated'), claude: d.claude || any('claude'), music: d.music || any('music'), films: d.films || any('films'), meetings: d.meetings || any('meetings'), granola: shows('meetings') && list(d.meetings?.sources).includes('granola'), writing: d.writing?.words || any('writing'), code: d.code || any('code'), type: true };
+  const any = k => Object.values(years).some(y => y.totals[k]), used = { weather: !asked && weatherNow(d), steps: d.steps || any('steps'), flights: d.flights?.latest || flying() || $('.map'), map: $('.map'), climbed: d.climbed?.peak || any('climbed'), dictated: d.dictated || any('dictated'), claude: d.claude || any('claude'), music: d.music || any('music'), films: d.films || any('films'), meetings: d.meetings || any('meetings'), granola: shows('meetings') && list(d.meetings?.sources).includes('granola'), writing: d.writing?.words || any('writing'), code: d.code || any('code'), type: true };
   const web = u => { try { return new URL(u).protocol === 'https:' ? u : null; } catch { return null; } }, ul = el('dl', 'credits');
   for (const s of list(config.sources)) if (used[s.for] && (s.for === 'map' || s.for === 'type' || s.for === 'granola' || shows(s.for))) ul.append(el('div', '', el('dt', '', str(s.what, 40)), ...list(s.links).map(([t, u], i) => [t, (!i && config.profiles?.[s.for]) || u]).map(([t, u]) => el('dd', '', linked(str(t, 60), web(u))))));
   const t = dayOf(d.updatedAt), last = el('div', 'last'); if (d.sample) last.append(el('p', '', 'Sample data. None of this is real.')); if (t) last.append(el('p', '', old(t) ? `Last updated on ${niceDay(t)}` : `Updated on ${niceDay(t)}`));
+  if (!asked) for (const y of pastYears()) { const a = el('a', '', y); a.href = addressOf(y); last.append(el('p', '', a)); }
   try { const u = new URL(config.homeUrl, location.href); if (/^https?:$/.test(u.protocol)) { const a = el('a', '', u.hostname); a.href = u.href; last.append(el('p', '', a)); } } catch {}
   end.textContent = ''; end.append(el('h2', '', 'Acknowledgements and sources'), ul, last);
 }
-/* It's pinned to the bottom of the window. One that's taller than the window is pinned by its top instead, so all of it can be read. */
-const pin = () => end.style.setProperty('--sink', Math.min(0, innerHeight - end.offsetHeight) + 'px');
+/* Closed, the foot waits behind the end of the sheet and isn't part of the scroll at all, so the page ends where the sheet does. The html element has the class "closed" then.
+   A flick that reaches the end lifts the sheet a little with the speed it had left, and it pings back down. Only pulling on, on purpose, opens it: then the foot joins the
+   scroll, and any scroll up shuts it again. The Down, Page Down, Space and End keys mean it, so they open it too, and so does tabbing to a link in it.
+   With less motion asked for, or a foot too tall or a sheet too short for this, the foot is simply the end of the page. */
+let plainFoot = true, up = 0, mode = '', frame0 = 0, from = 0, began = 0, peak = 0, power = 2, aimed = 0, last = 0;
+const shutAt = () => sheet.offsetHeight - innerHeight, isShut = () => root.classList.contains('closed'), atEnd = () => scrollY >= root.scrollHeight - innerHeight - 1.5;
+const pin = () => { end.style.setProperty('--sink', Math.min(0, innerHeight - end.offsetHeight) + 'px'); const p = calm.matches || end.offsetHeight > innerHeight - 40 || sheet.offsetHeight < innerHeight + 40; if (p) { halt(); root.classList.remove('closed'); } else if (plainFoot || scrollY <= shutAt() + 1) close(); plainFoot = p; under(); };
+/* less whatever the browser's own bounce has already lifted */
+function lift(y) { up = y; const over = Math.max(0, scrollY - Math.max(0, root.scrollHeight - innerHeight)); sheet.style.transform = y - over > .1 ? `translateY(${over - y}px)` : ''; }
+const close = () => { if (!isShut() && !end.contains(document.activeElement)) root.classList.add('closed'); };
+const halt = () => { cancelAnimationFrame(frame0); frame0 = 0; mode = ''; lift(0); };
+/* The sheet's own movements. up is how far it's lifted */
+const small = () => innerWidth < 620, RISE = 170, FALL = 230, BOUNCE = .15, MOST = () => small() ? 66 : 118;
+const begin = m => { mode = m; began = 0; from = up; if (!frame0) { last = 0; frame0 = requestAnimationFrame(move); } };
+function move(t) {
+  const dt = last ? Math.min(50, t - last) : 16; last = t; began ||= t - dt; const q = t - began; let on = true;
+  if (mode === 'fling') { const k = Math.min(1, q / RISE); lift(from + (peak - from) * (1 - (1 - k) ** power)); if (k === 1) { mode = 'fall'; from = peak; began = t; } }
+  else if (mode === 'fall') { // dropped, then one small bounce
+    const long = FALL * Math.sqrt(Math.max(.35, Math.min(1.2, from / 90))), hop = long * Math.sqrt(BOUNCE); if (q < long) lift(from * (1 - (q / long) ** 2)); else if (q < long + 2 * hop) { const k = (q - long) / hop - 1; lift(from * BOUNCE * (1 - k * k)); } else { lift(0); mode = ''; on = false; } }
+  else if (mode === 'pull') { lift(up + (aimed - up) * (1 - Math.exp(-dt / 45))); if (!held && t - turned > 130) { mode = 'fall'; from = up; began = t; } }
+  else if (mode === 'open') { const tall = end.offsetHeight, k = Math.min(1, q / 420); lift(from + (tall - from) * (1 - (1 - k) ** 3)); if (k === 1) { on = false; mode = ''; showFoot(); } }
+  else on = false;
+  frame0 = on ? requestAnimationFrame(move) : 0;
+}
+const showFoot = () => { halt(); root.classList.remove('closed'); under(); scrollTo({ top: root.scrollHeight, behavior: 'instant' }); lastY = scrollY; way = 0; };
+const open = () => { if (!isShut() || mode === 'open') return; pulled = 0; begin('open'); };
+/* How far the sheet gives under so many pixels of pull: less and less */
+const give = d => { const most = small() ? 190 : 230; return most * (1 - Math.exp(-d / (most * 1.7))); };
+
+/* The end reached with speed left over. The lift starts out as fast as the page was going, so the two are one movement */
+let speeds = [], landed = false;
+function arrive() {
+  const t = performance.now(), v = Math.max(0, ...speeds.filter(q => t - q.t < 90).map(q => q.v)); speeds = []; if (held || mode === 'open' || v < .15 || !(t - turned < 200 || t - touched < 3500)) return;
+  const least = small() ? 28 : 58, most = MOST(); peak = Math.max(up, least * Math.min(1, v / .45) + (most - least) * (1 - Math.exp(-v / 3))); power = Math.max(1.6, Math.min(9, v * RISE / Math.max(1, peak - up))); spent = true; pulled = 0; begin('fling');
+}
+
+/* Wheels and trackpads. After the fingers lift, a trackpad goes on sending turns that die away, and none of those count: a pull is one that keeps up, or grows again.
+   A wheel with notches sends them one by one, so there it's how many */
+let turned = 0, touched = 0, spent = false, pulled = 0, pullAt = 0, turns = [], notches = 0;
+addEventListener('wheel', e => {
+  const t = performance.now(), gap = t - turned, d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? innerHeight : 1); if (e.ctrlKey) return; turned = t;
+  if (gap > 160) { turns = []; spent = false; pulled = 0; pullAt = t; } if (gap > 1200) notches = 0;
+  if (d < 0) { pulled = 0; notches = 0; spent = true; if (mode === 'pull') begin('fall'); return; } if (!d) return;
+  turns.push({ t, d }); turns = turns.filter(q => t - q.t < 420); if (e.defaultPrevented) { spent = true; pullAt = t; return; } if (!isShut() || !atEnd() || mode === 'open') { pullAt = t; return; }
+  const notched = e.deltaMode === 1 || (d >= 100 && Math.abs(e.wheelDeltaY || 0) % 120 === 0 && gap > 30);
+  if (notched) { if (mode !== 'fling') { notches++; pulled += d * .6; aimed = Math.min(give(pulled), MOST()); if (notches >= 4) return open(); begin('pull'); } return; }
+  const mean = (a, b) => { const q = turns.filter(q => t - q.t >= a && t - q.t < b); return q.length ? q.reduce((s, z) => s + z.d, 0) / q.length : 0; }, now = mean(0, 70), then = mean(170, 260), before = mean(70, 150);
+  if (spent) { if (t - pullAt > 260 && now > 7 && then && now >= then * .86 && before >= then * .8) { spent = false; pulled = 0; pullAt = t; } else return; } // it's keeping up, so the fingers are still on it
+  else if (then && now < then * .72) { spent = true; if (mode === 'pull') begin('fall'); return; }
+  pulled += d; const kept = t - pullAt; aimed = Math.min(give(pulled), kept < 320 ? MOST() : 1e3); if (kept > 480 && pulled > Math.min(420, end.offsetHeight * .6)) return open(); if (mode !== 'pull') begin('pull');
+}, { passive: true });
+/* Touch. The sheet goes with the finger, and stays open if it's let go far enough up, unless that was only a flick */
+let finger = null; const tip = e => e.touches[0]?.clientY;
+addEventListener('touchstart', () => { held = true; finger = null; speeds = []; if (up && mode !== 'open') { aimed = up; begin('pull'); } }, { passive: true });
+addEventListener('touchmove', e => { const y = tip(e), t = performance.now(); touched = t; if (e.touches.length !== 1 || !isShut() || !atEnd() || mode === 'open') { finger = null; return; } finger ||= { y, t, d: 0 }; finger.d = finger.y - y; if (finger.d < 0) { finger.y = y; finger.d = 0; } if (finger.d || up) { aimed = give(finger.d); if (mode !== 'pull') begin('pull'); } }, { passive: true });
+for (const n of ['touchend', 'touchcancel']) addEventListener(n, e => { held = e.touches.length > 0; const t = performance.now(); touched = t; if (held) return; if (finger && n === 'touchend' && t - finger.t > 280 && finger.d > Math.min(230, end.offsetHeight * .42)) open(); else if (mode === 'pull') begin('fall'); finger = null; rest(); }, { passive: true });
+/* Keys mean it */
+addEventListener('keydown', e => { if (!isShut() || e.defaultPrevented || e.altKey || e.shiftKey || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(e.target.tagName) || !(e.key === 'End' || (e.key === 'ArrowDown' && e.metaKey) || (atEnd() && /^(ArrowDown|PageDown| )$/.test(e.key)))) return; root.classList.remove('snap'); if (!atEnd()) scrollTo({ top: root.scrollHeight, behavior: 'instant' }); e.preventDefault(); open(); });
 /* The browser thinks a link under the sheet is already in view, so when one gets the keyboard the sheet moves off it */
 end.addEventListener('focusin', e => {
+  if (isShut()) showFoot();
   const q = e.target.getBoundingClientRect(), f = end.getBoundingClientRect(), o = q.top - f.top, H = sheet.offsetHeight, room = innerHeight; if (q.top > sheet.getBoundingClientRect().bottom + 8 && q.bottom < room - 8) return;
   scrollTo({ top: Math.max(H - Math.max(0, room - f.height) - o + 24, H + o + q.height + 24 - room), behavior: 'instant' });
 });
-/* What shows past the end of the page, when the browser lets it bounce, is the colour of <html>. That's paper at the top, and the foot's at the bottom. */
-const under = () => root.classList.toggle('ended', scrollY > innerHeight * .5 && scrollY > root.scrollHeight - innerHeight - end.offsetHeight - 200);
-/* A snap at the end, which would rather be closed. The foot only stays open if the page is let go with at least four fifths of it showing
-   and still on its way down; anything less slides shut, and so does any scroll up from open. The Down, Page Down, Space and End keys mean it, so they open it.
-   It waits until the page is at rest, and a new touch, key or turn of the wheel takes over at once. Moves nobody made by hand, such as a search
-   finding a word in the foot, are left alone, and so is a foot that has the keyboard or is too tall to see whole. */
-const OPEN = .8; let settling = 0, waiting = 0, lastY = scrollY, way = 0, held = false, hand = '';
+/* What shows past the end of the page, when the browser lets it bounce, is the colour of <html>: paper at the top and the foot's at the bottom */
+const under = () => { root.classList.toggle('ended', scrollY > innerHeight * .5 && scrollY > shutAt() - 200); root.classList.toggle('snap', snaps() && !wheeling && !(heading >= 0 && scrollY > gridAt() - 2) && (isShut() || scrollY < shutAt() - 100)); };
+
+/* ---------- The page rests on the opening or on the grid, never between them. From the grid down it's free, and on the way back up it stops at the grid first ----------
+   For touch that's the browser's own scroll snap, in now.css, which goes on from the finger in one movement. It isn't for wheels and trackpads: it can go back the way
+   you came, or fly past the grid. So there one push is one move, and what's left of the push after that is ignored until there's a new one. */
+let wheeling = false, heading = 0, gliding = null, eaten = false, sum = 0, push = { t: 0, m: 0, top: 0, low: 0, way: 0 };
+const snaps = () => !asked && !solo && !calm.matches && !!$('.rest'), gridAt = () => { const g = $('.rest'); return g ? Math.round(g.getBoundingClientRect().top - sheet.getBoundingClientRect().top) : 0; };
+function glide(to) {
+  if (gliding?.to === to) return; cancelAnimationFrame(gliding?.id); wheeling = true; under(); const from = scrollY, long = 420 + 260 * Math.min(1, Math.abs(to - from) / innerHeight), g = gliding = { to, id: 0 }; let t0 = 0;
+  const go = t => { t0 ||= t - 16; const k = Math.min(1, (t - t0) / long); scrollTo({ top: from + (to - from) * (1 - (1 - k) ** 3.4), behavior: 'instant' }); if (k < 1) g.id = requestAnimationFrame(go); else if (gliding === g) gliding = null; }; g.id = requestAnimationFrame(go);
+}
+const unglide = () => { if (gliding) cancelAnimationFrame(gliding.id); gliding = null; eaten = false; };
+/* Is this turn of the wheel the start of a new push? Yes after a pause, the other way, or if they grow again once they've died down */
+function fresh(d, t) {
+  const p = push, a = Math.abs(d), w = Math.sign(d); if (t - p.t > 140 || w !== p.way) { push = { t, m: a, top: a, low: 0, way: w }; return true; }
+  p.t = t; p.m += (a - p.m) * .4; p.top = Math.max(p.top, p.m); if (p.low) p.low = Math.min(p.low, p.m); else if (p.m < p.top * .6) p.low = p.m; if (p.low && p.m > p.low * 1.9 + 5) { push = { t, m: a, top: a, low: 0, way: w }; return true; } return false;
+}
+if (!asked) page.addEventListener('wheel', e => {
+  if (!snaps() || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY) || !e.deltaY || (window.visualViewport?.scale || 1) > 1.01) return; if (!wheeling) { wheeling = true; under(); }
+  const d = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? innerHeight : 1), first = fresh(d, performance.now()), y = scrollY, g = gridAt(); if (first) { eaten = false; sum = 0; }
+  if (gliding) { e.preventDefault(); if (first && Math.sign(d) !== Math.sign(gliding.to - y) && Math.abs(gliding.to - y) > 1) { eaten = true; glide(d > 0 ? g : 0); } return; }
+  if (eaten) return e.preventDefault();
+  if (d > 0 ? y < g - 1 : y > 1 && y <= g + 1) { e.preventDefault(); sum += Math.abs(d); if (sum >= 5) { eaten = true; glide(d > 0 ? g : 0); } }
+  else if (d < 0 && y > g && y + d <= g) { e.preventDefault(); eaten = true; scrollTo({ top: g, behavior: 'instant' }); }
+}, { passive: false });
+/* A wheel with notches scrolls smoothly by itself, so it can still be on its way up past the grid */
+addEventListener('scroll', () => { if (wheeling && !gliding && !held && snaps() && push.way < 0 && lastY > gridAt() + 1 && scrollY < gridAt()) { eaten = true; scrollTo({ top: gridAt(), behavior: 'instant' }); } }, { passive: true });
+let lastTip = 0; addEventListener('touchstart', e => { unglide(); wheeling = false; heading = 0; lastTip = tip(e); under(); }, { passive: true });
+addEventListener('touchmove', e => { const y = tip(e), d = lastTip - y; if (Math.abs(d) < 2) return; lastTip = y; if (Math.sign(d) !== heading) { heading = Math.sign(d); under(); } }, { passive: true });
+addEventListener('keydown', e => {
+  const down = /^(ArrowDown|PageDown)$/.test(e.key) || (e.key === ' ' && !e.shiftKey), back = /^(ArrowUp|PageUp)$/.test(e.key) || (e.key === ' ' && e.shiftKey); if (!down && !back && !/^(Home|End|Tab)$/.test(e.key)) return;
+  const y = scrollY, g = gridAt(); if ((down || back) && snaps() && !e.defaultPrevented && !e.metaKey && !e.altKey && !e.ctrlKey && !/^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(e.target.tagName) && (down ? y < g - 1 : y > 1 && y <= g + 1)) { e.preventDefault(); return glide(down ? g : 0); }
+  unglide(); wheeling = false; heading = 0; under();
+}); addEventListener('pointerdown', unglide, { passive: true });
+
+/* Once the foot is open, letting go part of the way slides it shut, unless four fifths of it still shows and it was on its way down. Moves nobody made by hand are left alone */
+const OPEN = .8; let settling = 0, waiting = 0, lastY = scrollY, way = 0, held = false, hand = '', lastT = 0;
 const letGo = e => { clearTimeout(waiting); if (settling) { cancelAnimationFrame(settling); settling = 0; lastY = scrollY; } hand = e.type === 'keydown' ? 'key' : e.type; if (e.deltaY) way = Math.sign(e.deltaY); else if (hand === 'key') way = /^(ArrowDown|PageDown|End)$/.test(e.key) || (e.key === ' ' && !e.shiftKey) ? 1 : /^(ArrowUp|PageUp|Home| )$/.test(e.key) ? -1 : 0; };
 function settle() {
-  const open = root.scrollHeight - innerHeight, tall = end.offsetHeight, shut = open - tall, from = scrollY; if (calm.matches || held || settling || !hand || !way || tall > innerHeight - 40 || from < shut + 2 || from > open - 2 || end.contains(document.activeElement)) return;
+  /* Let go between the opening and the grid some other way, by the scroll bar say. With less motion it's a jump */
+  if (!asked && hand && way && !held && !gliding && !root.classList.contains('snap')) { const y = gridAt(), to = way > 0 ? y : 0; if (y && scrollY > 1 && scrollY < y - 1) return calm.matches ? scrollTo({ top: to, behavior: 'instant' }) : glide(to); }
+  if (plainFoot || isShut()) return; const shut = shutAt(), open = root.scrollHeight - innerHeight, tall = open - shut, from = scrollY; if (from <= shut + 1) { close(); return under(); } if (held || settling || !hand || !way || from > open - 2 || end.contains(document.activeElement)) return;
   const to = way > 0 && (hand === 'key' || from - shut >= tall * OPEN) ? open : shut, long = 260 + Math.abs(to - from) * .5; let t0 = 0;
-  const go = t => { t0 ||= t; const f = Math.min(1, (t - t0) / long); lastY = from + (to - from) * (1 - (1 - f) ** 3); scrollTo({ top: lastY, behavior: 'instant' }); settling = f < 1 ? requestAnimationFrame(go) : 0; }; settling = requestAnimationFrame(go);
+  const go = t => { t0 ||= t; const f = Math.min(1, (t - t0) / long); lastY = from + (to - from) * (1 - (1 - f) ** 3); scrollTo({ top: lastY, behavior: 'instant' }); settling = f < 1 ? requestAnimationFrame(go) : 0; if (f === 1 && to === shut) { close(); under(); } }; settling = requestAnimationFrame(go);
 }
 const rest = () => { clearTimeout(waiting); waiting = setTimeout(settle, 'onscrollend' in window ? 160 : 260); };
-addEventListener('scroll', () => { under(); if (settling) return; const d = scrollY - lastY; if (Math.abs(d) < 1) return; lastY = scrollY; way = Math.sign(d); if (!('onscrollend' in window)) rest(); else clearTimeout(waiting); }, { passive: true });
+addEventListener('scroll', () => {
+  under(); if (settling) return; const d = scrollY - lastY, t = performance.now(), dt = t - lastT; if (Math.abs(d) < 1) { if (up) lift(up); return; } lastY = scrollY; lastT = t; way = Math.sign(d); if (!('onscrollend' in window)) rest(); else clearTimeout(waiting);
+  const at = isShut() && atEnd(); if (d > 0) { if (!at || !speeds.length) speeds.push({ t, v: d / Math.max(8, Math.min(dt, 34)) }); speeds = speeds.slice(-4); if (at && !landed) { landed = true; arrive(); } } else speeds = []; if (!at) { landed = false; if (up && mode !== 'open' && d < 0) halt(); }
+}, { passive: true });
 addEventListener('scrollend', () => { if (!settling) rest(); });
 for (const t of ['wheel', 'touchstart', 'pointerdown', 'keydown']) addEventListener(t, letGo, { passive: true });
 for (const t of ['pointerup', 'keyup']) addEventListener(t, () => { if (!settling) rest(); }, { passive: true });
-addEventListener('touchstart', () => { held = true; }, { passive: true }); for (const t of ['touchend', 'touchcancel']) addEventListener(t, e => { held = e.touches.length > 0; if (!held) rest(); }, { passive: true });
 /* ---------- Putting it together ---------- */
 /* The place name is as big as it can be: on one line or two, with its feet under the glass */
 function fitPlace() {
   if (!$('.first')) return;
-  const f = $('.first'), n = $('.place'), c = f.querySelector('.cubes'), cs = getComputedStyle(f), wide = f.clientWidth - 2 * parseFloat(cs.paddingLeft), top = Math.max(...[...f.querySelectorAll('.say,.now')].map(e => boxOf(e).y + boxOf(e).h)) - boxOf(f).y;
+  const f = $('.first'), n = $('.place'), c = f.querySelector('.cubes'), cs = getComputedStyle(f), wide = f.clientWidth - 2 * parseFloat(cs.paddingLeft), top = Math.max(...[...f.querySelectorAll('.say,.now')].filter(e => !c || boxOf(e).y < boxOf(c).y).map(e => boxOf(e).y + boxOf(e).h)) - boxOf(f).y;
   const first = c && c.querySelector('.cube > *'), phone = W < 620, room = c ? Math.min(...[...c.children].slice(0, phone ? 2 : 4).map(q => boxOf(q.firstElementChild).y - boxOf(q).y)) - (phone ? 2 : 8) : 0, edge = c ? boxOf(c).y - boxOf(f).y : f.clientHeight - 30, gapTop = phone ? 10 : 22;
   const x = document.createElement('canvas').getContext('2d', { willReadFrequently: true }); x.font = '500 100px ' + getComputedStyle(n).fontFamily; const w = n.textContent.trim().split(/ +/), m = t => { // measured from the ink itself, because browsers disagree about the space beside a letter
     const q = x.measureText(t), c = x.canvas; c.width = Math.ceil(q.width) + 80; c.height = 10; c.height = 190; x.font = '500 100px ' + getComputedStyle(n).fontFamily; x.fillText(t, 40, 120); const d = x.getImageData(0, 0, c.width, 190).data; let l = c.width, r = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 90) { const k = (i >> 2) % c.width; if (k < l) l = k; if (k > r) r = k; }
@@ -554,21 +656,19 @@ function fitPlace() {
   n.textContent = ''; best.rows.forEach((r, i) => n.append(i ? ' ' : '', el('span', '', r))); const s = best.s; n.style.fontSize = s + 'px';
   const mid = c ? best.floor - best.tall * s : Math.max(top + gapTop, (top + best.floor - best.tall * s) / 2); [...n.children].forEach((e, i) => { const up = x.measureText('x').fontBoundingBoxAscent / 100, dn = x.measureText('x').fontBoundingBoxDescent / 100; e.style.top = Math.max(top + gapTop, mid) + (best.q[0].up + i * best.lead - up) * s + 'px'; e.style.left = parseFloat(cs.paddingLeft) + best.q[i].left * s + 'px'; e.style.lineHeight = up + dn; });
 }
-/* Cells are square, and measured here so that every edge lines up. On a wide screen a short window makes them a little less tall, so that all of them still fit in it */
 function measure() {
   for (const g of page.querySelectorAll('.grid')) {
-    const c = parseFloat(g.style.getPropertyValue('--c')) || columnsNow(), rows = rowsOf(c), gap = parseFloat(getComputedStyle(g).columnGap) || 0, w = g.parentElement.clientWidth - 2 * parseFloat(getComputedStyle(g.parentElement).paddingLeft), cell = Math.floor((w - (c - 1) * gap) / c * 64) / 64, head = g.previousElementSibling;
-    const tall = rows > 99 || solo ? cell : Math.max(cell * .8, Math.min(cell, Math.floor((innerHeight - 30 - (head ? g.offsetTop - head.offsetTop : 0) - (rows - 1) * gap) / rows))); g.style.setProperty('--cell', cell + 'px'); g.style.setProperty('--row', tall + 'px');
-    root.classList.toggle('roomy', tall > 230); root.classList.toggle('tight', tall < 176); root.classList.toggle('tiny', tall < 148);
+    const { cell, row, room, type } = cellsOf(parseFloat(g.style.getPropertyValue('--c')) || columnsNow()); g.style.setProperty('--cell', cell + 'px'); g.style.setProperty('--row', row + 'px'); root.style.setProperty('--room', room + 'px');
+    for (const t of ['roomy', 'tight', 'tiny']) root.classList.toggle(t, t === type || (t === 'tight' && type === 'tiny'));
   }
 }
 /* Each piece of glass takes the colour used least so far, and never one that a neighbour has */
 function dye(all) {
-  const S = inkset.stains, used = S.map(() => 0); let k = 0; all.forEach(g => { const near = all.filter(o => o !== g && o.tint && o.x < g.x + g.w + 40 && o.x + o.w > g.x - 40 && o.y < g.y + g.h + 40 && o.y + o.h > g.y - 40).map(o => o.tint), free = S.map((c, i) => [near.includes(c) ? 1 : 0, S.indexOf(c) === i ? used[i] : 99, (i - k + S.length) % S.length, i]).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]), want = g.el?.stain, i = Number.isInteger(want) && !near.includes(S[want % S.length]) ? want % S.length : free[0][3]; g.tint = S[i]; used[i]++; k = i + 1; });
+  const S = inkset.stains, used = S.map(() => 0); let k = 0; for (const g of all) if (g.el?.keep) g.tint = S[g.el.stain % S.length]; all.forEach(g => { if (g.el?.keep) return; const near = all.filter(o => o !== g && o.tint && o.x < g.x + g.w + 40 && o.x + o.w > g.x - 40 && o.y < g.y + g.h + 40 && o.y + o.h > g.y - 40).map(o => o.tint), free = S.map((c, i) => [near.includes(c) ? 1 : 0, S.indexOf(c) === i ? used[i] : 99, (i - k + S.length) % S.length, i]).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]), want = g.el?.stain, i = Number.isInteger(want) && !near.includes(S[want % S.length]) ? want % S.length : free[0][3]; g.tint = S[i]; used[i]++; k = i + 1; });
 }
 const pane = (e, more = {}) => { const b = boxOf(e), m = Math.min(b.w, b.h); return { el: e, ...b, r: W < 620 ? Math.min(26, m / 2) : Math.min(44, m / 2), bevel: Math.min(W < 620 ? 24 : 40, m * .3), body: .5, zoom: .95, ...more }; };
 function layout() {
-  W = root.clientWidth; measure(); for (const e of page.querySelectorAll('.cube .big,.tile .value')) { e.style.fontSize = ''; const k = e.parentElement.clientWidth - 2 * parseFloat(getComputedStyle(e.parentElement).paddingLeft); if (e.scrollWidth > k + 1) e.style.fontSize = parseFloat(getComputedStyle(e).fontSize) * k / e.scrollWidth + 'px'; } fitPlace(); for (const e of live) e.set(); pin(); H = Math.ceil(page.offsetHeight); glass = [...page.querySelectorAll('.glass')].map(e => pane(e, e.matches('.tile') ? { body: .34, zoom: 1, r: tileR(), bevel: root.classList.contains('tight') ? 11 : W < 620 ? 14 : 18 } : {})).map(g => g.el.shape ? joined(g.el, g) : g); for (const e of live) glass.push(...e.glass()); if (inkset.stains) dye(glass.filter(g => !g.lens && !g.draw)); if (inkset.body != null) for (const g of glass) if (!g.lens) g.body = inkset.body;
+  W = root.clientWidth; measure(); for (const e of page.querySelectorAll('.cube .big,.tile .value,.tile .label')) { e.style.fontSize = ''; const k = e.parentElement.clientWidth - 2 * parseFloat(getComputedStyle(e.parentElement).paddingLeft); if (e.scrollWidth > k + 1) e.style.fontSize = parseFloat(getComputedStyle(e).fontSize) * k / e.scrollWidth + 'px'; } fitPlace(); for (const e of live) e.set(); pin(); H = Math.ceil(page.offsetHeight); glass = [...page.querySelectorAll('.glass')].map(e => pane(e, e.matches('.tile') ? { body: .34, zoom: 1, r: tileR(), bevel: root.classList.contains('tight') ? 11 : W < 620 ? 14 : 18 } : {})).map(g => g.el.shape ? joined(g.el, g) : g); for (const e of live) glass.push(...e.glass()); if (inkset.stains) dye(glass.filter(g => !g.lens && !g.draw)); if (inkset.body != null) for (const g of glass) if (!g.lens) g.body = inkset.body;
 }
 const ALL = () => ({ x: 0, y: 0, w: W, h: H });
 function ink() {
@@ -600,17 +700,17 @@ document.documentElement.addEventListener('pointerleave', () => { mouse = null; 
 function flat() {
   root.classList.add('flat'); root.classList.toggle('stained', !!inkset.stains); const x = canvas.getContext('2d'); if (!x) return; const k = press.k = Math.min(1.5, 8192 / H, Math.sqrt(12e6 / (W * H))), [a] = draw(ALL()); canvas.width = a.width; canvas.height = a.height; canvas.style.cssText = `width:${W}px;height:${H}px`; const c = inkset, P = rgb(c.paper); x.fillStyle = c.paper; x.fillRect(0, 0, a.width, a.height); x.globalCompositeOperation = 'multiply';
   [c.sky, c.sun, c.land].forEach((h, i) => { const t = document.createElement('canvas'); t.width = a.width; t.height = a.height; const y = t.getContext('2d'); y.drawImage(a, 0, 0); y.globalCompositeOperation = 'multiply'; y.fillStyle = only1(i, 1); y.fillRect(0, 0, t.width, t.height); const g = y.getImageData(0, 0, t.width, t.height), D = g.data, v = rgb(h).map((q, j) => Math.min(1, q / P[j]) * 255); for (let j = 0; j < D.length; j += 4) { D[j + 3] = D[j + i]; D[j] = v[0]; D[j + 1] = v[1]; D[j + 2] = v[2]; } y.globalCompositeOperation = 'source-over'; y.putImageData(g, 0, 0); x.drawImage(t, 0, 0); });
-  for (const g of glass) { if (g.tint && !g.draw) { x.fillStyle = g.tint; x.beginPath(); x.roundRect(g.x * k, g.y * k, g.w * k, g.h * k, g.r * k); x.fill(); } g.flat?.(x, k); } x.globalCompositeOperation = 'source-over'; x.strokeStyle = c.ink; x.lineWidth = 3 * k; for (const g of glass) if (g.lens) { x.beginPath(); x.roundRect(g.x * k, g.y * k, g.w * k, g.h * k, g.r * k); x.stroke(); }
+  for (const g of glass) { if (g.tint && !g.draw) { x.fillStyle = g.tint; x.beginPath(); x.roundRect(g.x * k, g.y * k, g.w * k, g.h * k, g.r * k); x.fill(); } g.flat?.(x, k); } x.globalCompositeOperation = 'source-over'; x.fillStyle = c.ink; for (const f of tops) f((a, b, w, h, r, t) => { x.globalAlpha = t; x.beginPath(); x.roundRect(a * k, b * k, w * k, h * k, r * k); x.fill(); }); x.globalAlpha = 1; x.strokeStyle = c.ink; x.lineWidth = 3 * k; for (const g of glass) if (g.lens) { x.beginPath(); x.roundRect(g.x * k, g.y * k, g.w * k, g.h * k, g.r * k); x.stroke(); }
 }
 /* A sheet of grain for words when there's no shader to wear them */
 function grain() { const c = document.createElement('canvas'); c.width = c.height = 180; const x = c.getContext('2d'), g = x.createImageData(180, 180); for (let i = 3; i < g.data.length; i += 4) g.data[i] = Math.random() < .13 ? 90 : 255; x.putImageData(g, 0, 0); root.style.setProperty('--grain', `url(${c.toDataURL()})`); }
 
 function remake() {
-  paints = []; live = []; page.textContent = ''; W = root.clientWidth; shape = columnsNow(); $('#widget-css')?.remove();
+  paints = []; tops = []; live = []; page.textContent = ''; W = root.clientWidth; shape = columnsNow(); $('#widget-css')?.remove();
   const css = [...new Set(everyWidget(context()).map(s => s.css).filter(Boolean))].join('\n'); if (css) { const s = el('style', '', css); s.id = 'widget-css'; document.head.append(s); }
   if (solo) { alone(); foot(data); layout(); ink(); clipped(); return; }
   root.classList.toggle('one', !!asked); if (!asked) page.append(first(data)); else if (data.failed) page.append(el('p', 'plain', "The latest isn't loading. Try again in a bit."));
-  if (year) { const all = theGrid(), flown = num(years[year].flights?.count) ? theMap() : null; if (all) page.append(all); if (flown) page.append(flown);
+  if (year) { const all = theGrid(), flown = num(years[year].flights?.count) ? theMap() : null; if (asked) page.append(...[all, flown].filter(Boolean)); else if (all || flown) page.append(el('div', 'rest', all, flown)); if (!all) $('.now a')?.parentElement.remove();
     if (all && inkset.low?.[2]) paints.unshift(p => { const b = boxOf(all), [k, , t] = inkset.low; p.disc(INKS[k], W < 620 ? W * .9 : W * .5, b.y + b.h * .5, W < 620 ? W * .5 : W * .27, t); }); }
   foot(data); layout(); ink();
 }
@@ -629,7 +729,7 @@ async function start() {
   inkset = config.palettes[(+ask.get('palette') || +config.palette || 1) - 1] || config.palettes[0]; for (const k of ['ink', 'sky', 'sun', 'land', 'glass', 'paper']) root.style.setProperty('--' + k, inkset[k]); root.style.setProperty('--foot', `var(--${inkset.foot?.[0] || 'land'})`); $('meta[name=theme-color]').content = inkset.paper;
   if (config.title) document.title = config.title; if (config.description) $('meta[name=description]').content = config.description;
   root.classList.toggle('cleanwords', wordsClean()); grain(); await Promise.all([read(), ...['500 40px Sentient', '600 16px "Familjen Grotesk"'].map(f => document.fonts.load(f).catch(() => {}))]); W = root.clientWidth; if (asked && !year && !data.failed) return location.replace(addressOf()); if (asked && year) document.title = `Here's my ${year} in data`; [aim.x, aim.y] = resting(); remake(); await document.fonts.ready; document.fonts.addEventListener('loadingdone', () => { layout(); ink(); });
-  let w = root.clientWidth, h = innerHeight, wait = 0; addEventListener('resize', () => { pin(); clearTimeout(wait); wait = setTimeout(() => { if (root.clientWidth === w && Math.abs(innerHeight - h) < 140) return; w = root.clientWidth; h = innerHeight; if (columnsNow() !== shape) return remake(); layout(); ink(); }, 120); });
+  let w = root.clientWidth, h = innerHeight, wait = 0; addEventListener('resize', () => { pin(); clearTimeout(wait); wait = setTimeout(() => { if (root.clientWidth === w && Math.abs(innerHeight - h) < (W < 1240 ? 140 : 8)) return; w = root.clientWidth; h = innerHeight; if (columnsNow() !== shape) return remake(); layout(); ink(); }, 120); });
   setInterval(() => { if (document.hidden || data.sample) return; const s = $('.say'); if (!s) return; const f = flying(), set = (e, t) => { if (e && e.textContent !== t) { e.textContent = t; return true; } };
     if (started !== !!f) { started = !!f; return remake(); }
     if (!f) { if (set(s, s.textContent.replace(/\d\d:\d\d/, clock()))) again([s]); return; }

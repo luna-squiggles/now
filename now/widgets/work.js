@@ -17,7 +17,7 @@
   const step = (n, most) => { for (let k = 1; k < 1e15; k *= 10) for (const s of [1, 2, 5]) if (n / (s * k) <= Math.max(1, most)) return s * k; return n || 1; }; // the smallest round number that divides n into few enough
   const redder = () => { const at = k => { const h = parseInt(String(now.inks[k]).slice(1), 16); return (h >> 16) - Math.max(h >> 8 & 255, h & 255); }; return at('sun') > at('sky') ? SUN : SKY; };
   /* Two cells wide: words on the left, the picture on the right. Otherwise the picture takes the room under the words */
-  const css = id => `.w-${id} .art{flex:1;min-height:0;min-width:0}.w-${id}[data-size="2x1"]{flex-direction:row}.w-${id}[data-size="2x1"] .art{flex:0 0 54%;margin-left:auto}`;
+  const css = id => `.w-${id} .art{flex:1;min-height:0;min-width:0}.w-${id}[data-size="2x1"]{flex-direction:row}.w-${id}[data-size="2x1"] .art{flex:0 1 54%;margin-left:auto}`;
 
   /* ---------- Meetings ---------- */
   now.widget({
@@ -41,28 +41,26 @@
     css: css('meetings'),
   });
 
-  /* ---------- GitHub: its own picture of the year. A week to a column from Sunday down, and five strengths ---------- */
+  /* ---------- GitHub: a corner of its own picture, in five strengths. A drawing, not a chart: the squares don't stand for days, but there are never more filled than there were contributions ---------- */
+  const GREENS = [2, 0, 4, 1, 3, 0, 4, 0, 3, 1, 0, 2, 4, 1, 1, 4, 0, 3, 2, 0, 3, 3, 0, 2, 4, 0, 1, 2, 0, 2, 1, 0, 3, 4, 2];
   now.widget({
-    id: 'code', shows: 'code', sizes: ['3x1', '2x1'], stain: 1,
+    id: 'code', shows: 'code', sizes: ['1x1'], stain: 1,
     read: c => !num(c.totals.code?.total) ? null : c.totals.code,
     draw(T, c) {
-      const m = months(T.months), days = (Array.isArray(T.days) ? T.days : []).slice(0, 366).map(num), a = art(`Contributions each month: ${byMonth(m, n0) || 'not known'}`);
-      c.paint(p => {
-        const b = boxOf(a), start = new Date(Date.UTC(+c.year, 0, 1)), lead = start.getUTCDay(), all = Math.round((Date.UTC(+c.year + 1, 0, 1) - start) / 864e5), cols = Math.ceil((lead + all) / 7), most = Math.max(1, ...days);
-        const pitch = Math.min(b.w / cols, b.h / 7), s = pitch * (pitch > 7 ? .8 : .84), x = b.x + (b.w - pitch * cols + pitch - s) / 2, y = b.y + b.h - pitch * 7 + (pitch - s); if (!days.length || pitch < 2) return;
-        for (let d = 0; d < all; d++) {
-          const u = x + Math.floor((d + lead) / 7) * pitch, v = y + (d + lead) % 7 * pitch, n = days[d] || 0, k = n ? Math.min(4, 1 + Math.floor(4 * n / most - 1e-9)) : 0;
-          const z = s * [.36, .6, .74, .88, 1][k]; p.box(now.mark, u + (s - z) / 2, v + (s - z) / 2, z, z, z * .24, 1);
-        }
+      const m = months(T.months), a = art(`Contributions each month: ${byMonth(m, n0) || 'not known'}`);
+      c.over(put => {
+        const b = boxOf(a), rows = Math.max(2, Math.min(5, Math.floor(b.h / (b.w / 7) + .03))), pitch = Math.min(b.w / (7 - .16), b.h / (rows - .16)), s = pitch * .84, cols = Math.floor(b.w / pitch + .16); let left = T.total;
+        for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { const k = left > 0 ? GREENS[(j * 7 + i) % 35] : 0; if (k) left--; put(b.x + i * pitch, b.y + b.h - rows * pitch + (pitch - s) + j * pitch, s, s, s * .26, [.1, .3, .52, .75, 1][k]); }
       });
-      return [stat('GitHub contributions', n0(T.total)), a];
+      return [stat('GitHub', n0(T.total)), a];
     },
     css: `.w-code .art{flex:1;min-height:0;min-width:0}`,
   });
 
   /* ---------- Words dictated ---------- */
   now.widget({
-    id: 'dictated', shows: 'dictated', sizes: ['1x1', '2x1'], stain: 0,
+    id: 'dictated', shows: 'dictated', sizes: ['1x1', '2x1'], stain: 0, keep: true, // pink, or the lips aren't
+   
     read: c => !num(c.totals.dictated?.total) ? null : c.totals.dictated,
     draw(T, c) {
       const a = art('A mouth, talking'), f = stat('Words dictated', n0(T.total));
@@ -75,7 +73,7 @@
           const rx = w * .5 + gap * (1.1 + k), ry = h * .5 + gap * (1.1 + k); if (rx > q.w * 1.2) break;
           for (let t = chance(k) * .3, end = t + TAU; t < end;) {
             const long = 6 + 13 * chance(++seed), r = Math.hypot(rx * Math.sin(t), ry * Math.cos(t)), d = long / r, u = x + rx * Math.cos(t + d / 2), v = y + ry * Math.sin(t + d / 2), e = long / 2 + 6; if (t + d > end - 5 / r) break;
-            if (u > q.x + 14 + long / 2 * Math.abs(Math.sin(t)) && u < q.x + q.w - 22 && v > q.y + 20 && v < q.y + q.h - 20 && !keep.some(z => u > z.x - e && u < z.x + z.w + e && v > z.y - 9 && v < z.y + z.h + 9)) slots.push([rx, ry, t, t + d]); t += d + 6.5 / r;
+            if (u > q.x + 19 + long / 2 * Math.abs(Math.sin(t)) && u < q.x + q.w - 22 && v > q.y + 20 && v < q.y + q.h - 20 && !keep.some(z => u > z.x - e && u < z.x + z.w + e && v > z.y - 9 && v < z.y + z.h + 9)) slots.push([rx, ry, t, t + d]); t += d + 6.5 / r;
           }
         }
         const n = Math.round(T.total / step(T.total, slots.length)), g = p.ink(now.mark, 1); g.lineWidth = gap * .42; g.lineCap = 'round';
@@ -137,7 +135,7 @@
         if (!n) return; const b = boxOf(a), g = p.ink(now.mark, 1), foot = b.y + b.h;
         const tab = (x, low, w, h) => { const t = Math.min(h * .34, w * .2), f = w > 50 ? 5 : .5; g.beginPath(); g.moveTo(x, low); g.quadraticCurveTo(x + f, low, x + f, low - f); g.lineTo(x + f, low - h + t); g.quadraticCurveTo(x + f, low - h, x + f + t, low - h); g.lineTo(x + w - f - t, low - h); g.quadraticCurveTo(x + w - f, low - h, x + w - f, low - h + t); g.lineTo(x + w - f, low - f); g.quadraticCurveTo(x + w - f, low, x + w, low); g.fill(); };
         /* The one in front, on its window, with its cross and the plus for another */
-        const F = Math.max(22, Math.min(34, b.h * (n > 1 ? .26 : .5))), bar = F * .34, W = F * 3.2, low = foot - bar, thick = Math.max(3.6, F * .12);
+        const F = Math.min(b.w / 4.8, Math.max(22, Math.min(34, b.h * (n > 1 ? .26 : .5)))), bar = F * .34, W = F * 3.2, low = foot - bar, thick = Math.max(3.6, F * .12);
         g.fillRect(b.x, low - .5, b.w, bar + .5); tab(b.x + F * .3, low, W, F);
         const lines = (x, y, r, turn) => { g.lineWidth = thick; g.lineCap = 'round'; for (const k of [0, Math.PI / 2]) { const u = Math.cos(turn + k) * r, v = Math.sin(turn + k) * r; g.beginPath(); g.moveTo(x - u, y - v); g.lineTo(x + u, y + v); g.stroke(); } };
         lines(b.x + F * .3 + W + F * .6, low - F * .5, F * .26, 0); g.globalCompositeOperation = 'source-over'; g.strokeStyle = '#000'; lines(b.x + F * .3 + W - F * .6, low - F * .5, F * .2, Math.PI / 4);
