@@ -13,10 +13,10 @@ const ask = new URLSearchParams(location.search), sample = ask.get('sample'); //
 const SOURCE = HOME + (sample === null ? 'data.json' : sample === 'flying' ? 'data/sample-flying.json' : 'data/sample.json');
 
 const config = {
-  name: '', title: '', description: '', homeUrl: '/', palette: 1, shine: .4, glassiness: 1.12, wordsOnGlass: 'clean', widgets: ['where', 'country-*', 'map'], large: ['steps', 'climb'],
+  name: '', title: '', description: '', homeUrl: '/', palette: 1, shine: .4, glassiness: 1.12, wordsOnGlass: 'clean', widgets: ['countries', 'cities'], yearLinks: 'query',
   palettes: [{"ink": "#1b1533", "paper": "#f7f5f1", "sky": "#ff8fb0", "sun": "#ffd23d", "land": "#6353dc", "glass": "#ffffff", "wash": [], "cloud": 0, "mark": "land", "stain": 0.95, "body": 0.15, "stains": ["#ff93b4", "#c9dc4f", "#8fd0ee", "#ffa95a", "#bba2f7", "#ffd84a"], "home": 0.4, "pill": "#ffd84a", "map": {"land": ["sun", 1], "route": "land", "port": "sky"}, "peak": {"far": ["sky", 0.35], "face": ["land", 0.45], "shade": ["land", 1]}, "foot": ["sky", "sun"], "tabs": ["sky", "land"]}],
   units: { distance: 'km', temperature: 'C' },
-  cubes: ['flight', 'location', 'weather', 'steps', 'countries', 'days', 'flights', 'music', 'films', 'meetings', 'writing', 'code', 'tabs', 'climbed', 'dictated', 'claude'],
+  cubes: ['flight', 'location', 'weather', 'steps', 'countries', 'cities', 'days', 'flights', 'music', 'films', 'meetings', 'writing', 'code', 'tabs', 'climbed', 'dictated', 'claude'],
   blogHosts: [], // where links to blog posts may go, such as "blog.example.com"
   /* The credits at the foot of the page. Each is shown only while its data is. Open-Meteo's licence needs its links kept. */
   sources: [
@@ -204,7 +204,7 @@ function readYears(raw) {
   for (const y of Object.keys(raw || {}).filter(k => /^20\d\d$/.test(k)).sort()) {
     const r = raw[y]; if (!r) continue;
     const start = Date.UTC(+y, 0, 1), total = (Date.UTC(+y + 1, 0, 1) - start) / DAY, elapsed = Math.max(0, Math.min(total, num(r.daysElapsed) ?? 0));
-    const countries = list(r.countries).map(c => ({ code: str(c.countryCode, 2).toUpperCase(), name: str(c.country, 60) || str(c.countryCode, 2), days: num(c.days) ?? 0 })).filter(c => codeOK(c.code) && c.days > 0).sort((a, b) => b.days - a.days);
+    const countries = list(r.countries).map(c => ({ code: str(c.countryCode, 2).toUpperCase(), name: str(c.country, 60) || str(c.countryCode, 2), days: num(c.days) ?? 0, cities: list(c.cities).map(q => str(q, 60)).filter(Boolean) })).filter(c => codeOK(c.code) && c.days > 0).sort((a, b) => b.days - a.days);
     const days = Array.from({ length: total }, (_, i) => ({ date: iso(start + i * DAY), ahead: i >= elapsed }));
     for (const t of list(r.timeline)) if (isDay(t.from) && isDay(t.to) && codeOK(t.countryCode)) for (let i = Math.max(0, (at(t.from) - start) / DAY), end = Math.min(elapsed - 1, (at(t.to) - start) / DAY); i <= end; i++) { days[i].code = t.countryCode; days[i].city = str(t.city, 60); }
     out[y] = { days, total, elapsed, countries, known: num(r.daysKnown) ?? days.filter(q => q.code).length, daysAtSea: num(r.daysAtSea) ?? 0, timeline: list(r.timeline), flights: r.flights, totals: r.totals || {}, names: new Map(countries.map(c => [c.code, c.name])) };
@@ -234,7 +234,7 @@ function type(p, R) {
   const x = p.x, w = document.createTreeWalker(base === sheet ? page : base, NodeFilter.SHOW_TEXT), o = base.getBoundingClientRect(), r = document.createRange();
   for (let n; n = w.nextNode();) {
     const e = n.parentElement; if (!n.data.trim() || e.closest('.sr,[hidden]')) continue; const b = boxOf(e); if (b.y > R.y + R.h || b.y + b.h < R.y || b.x > R.x + R.w) continue;
-    const s = getComputedStyle(e), size = parseFloat(s.fontSize), link = e.closest('a') || e.closest('[aria-pressed=true]:not(.pill)'); x.font = `${s.fontWeight} ${size}px ${s.fontFamily}`; x.fillStyle = e.closest('.first .under') ? '#f00' : clean && e.closest('.tile') ? '#0ff' : size > 22 ? '#00f' : '#0f0';
+    const s = getComputedStyle(e), size = parseFloat(s.fontSize), link = e.closest('a'); x.font = `${s.fontWeight} ${size}px ${s.fontFamily}`; x.fillStyle = e.closest('.first .under') ? '#f00' : clean && e.closest('.tile,.cube') ? '#0ff' : size > 22 ? '#00f' : '#0f0';
     const up = x.measureText('x').fontBoundingBoxAscent;
     const put = (a, z) => { r.setStart(n, a); r.setEnd(n, z); const q = r.getClientRects(); if (!q.length) return; if (q.length > 1 && z - a > 1) { for (let i = a; i < z; i++) put(i, i + 1); return; } x.fillText(n.data.slice(a, z), q[0].left - o.left, q[0].top - o.top + up); if (link) x.fillRect(q[0].left - o.left, q[0].top - o.top + up + size * .17, q[0].width, Math.max(1.5, size * .085)); };
     for (const m of n.data.matchAll(/\S+/g)) put(m.index, m.index + m[0].length);
@@ -242,23 +242,12 @@ function type(p, R) {
 }
 const draw = r => { const a = new Plate(r, press.k), b = new Plate(r, press.k); for (const f of paints) f(a); type(b, r); return [a.c, b.c]; };
 
-/* Every country gets its own ink and its own mark, so they can be told apart without the colours. Home is the quiet one. */
-const FACES = [['sky', 'tint'], ['land', 'ring'], ['sun', 'solid'], ['land', 'stripe'], ['sun', 'half'], ['land', 'dots'], ['sun', 'ring'], ['land', 'solid'], ['sun', 'stripe'], ['land', 'half']];
-let faceOf = new Map();
-function face(p, code, x, y, s, r = s * .27) {
-  const n = faceOf.get(code) ?? 0, [k, mark] = FACES[n % 10], i = INKS[k], c = p.x; if (mark === 'tint') return p.box(i, x, y, s, s, r, inkset.home ?? .5); if (mark === 'solid') return p.box(i, x, y, s, s, r, 1);
-  if (mark === 'ring') { p.box(i, x, y, s, s, r, 1); return p.bare(x + s * .27, y + s * .27, s * .46, s * .46, s * .14); }
-  c.save(); c.beginPath(); c.roundRect(x, y, s, s, r); c.clip(); p.ink(i, 1);
-  if (mark === 'stripe') { c.lineWidth = s * .19; c.beginPath(); for (let q = -1; q < 2; q += .36) { c.moveTo(x + q * s, y + s * 1.05); c.lineTo(x + (q + 1.1) * s, y - s * .05); } c.stroke(); }
-  else if (mark === 'half') { c.beginPath(); c.moveTo(x + s, y); c.lineTo(x + s, y + s); c.lineTo(x, y + s); c.fill(); }
-  else for (const a of [.2, .5, .8]) for (const b of [.2, .5, .8]) { c.beginPath(); c.arc(x + a * s, y + b * s, s * .115, 0, 7); c.fill(); }
-  c.restore();
-}
 
 /* ---------- First screen ---------- */
-const cube = (id, big, ...lines) => el('section', 'cube glass ' + id, el('p', 'big', big), el('div', 'lines', ...lines.filter(Boolean).map(l => el('p', '', l))));
+/* A label, the number, and one short line */
+const cube = (id, label, big, line, unit) => el('section', 'cube glass ' + id, el('p', 'label', label), el('p', 'big', big, unit ? ' ' : null, unit ? el('span', 'unit', unit) : null), el('p', 'line', line));
 const weatherNow = d => { const T = d.weather; return shows('weather') && num(T?.tempC) !== null && !flying() && d.location && !old(dayOf(d.updatedAt)) && !old(dayOf(d.location.updatedAt)) ? T : null; };
-const track = d => { const M = d.music; return shows('music') && str(M?.track, 120) ? { ...M, title: str(M.track, 120), by: str(M.artist, 100), ...(M.nowPlaying === true && !old(dayOf(d.updatedAt)) ? { lead: 'Playing now' } : { lead: `Last played${old(dayOf(M.playedAt)) ? ` on ${niceDay(dayOf(M.playedAt))}` : ''}` }), href: safe(M.url, 'music') } : null; };
+const track = d => { const M = d.music; return shows('music') && str(M?.track, 120) ? { ...M, title: str(M.track, 120), by: str(M.artist, 100), ...(M.nowPlaying === true && !old(dayOf(d.updatedAt)) ? { lead: 'Playing now' } : { lead: 'Last played' }), href: safe(M.url, 'music') } : null; };
 const stepsNow = d => { const S = d.steps, n = num(S?.today); return shows('steps') && n !== null ? { n, ref: dayOf(S.asOf) || today() } : null; };
 function first(d) {
   const up = flying(), L = shows('location') ? d.location : null, city = str(L?.city, 60), country = str(L?.country, 60), T = weatherNow(d), S = stepsNow(d), M = track(d);
@@ -268,13 +257,13 @@ function first(d) {
   else if (city || country) { place = city || country; const where = city && country && country !== city ? the(country) : ''; say = late ? `${hi}. On ${niceDay(L.updatedAt)} I was in` : time ? `${hi}. It's ${clock()}${where ? ` in ${where}` : ''} and I'm in` : `${hi}, and I'm in`; }
   if (up) {
     const F = up.F, who = [str(F.airline, 60), str(F.number, 12)].filter(Boolean).join(' '), what = str(F.aircraft, 60);
-    cubes.push(cube('left', span(up.left), 'to go', `${span(up.gone)} flown`)); if (who || num(F.distanceKm)) cubes.push(cube('plane', num(F.distanceKm) ? dist(F.distanceKm) : str(F.number, 12), who, what));
+    cubes.push(cube('left', 'To go', span(up.left), `${span(up.gone)} flown`)); if (who || num(F.distanceKm)) { const [n, u] = num(F.distanceKm) ? split(dist(F.distanceKm)) : [str(F.number, 12)]; cubes.push(cube('plane', who || 'Distance', n, what, u)); }
   }
-  if (T) cubes.push(cube('sky', `${deg(T.tempC)}°`, str(T.summary, 60), num(T.highC) !== null && num(T.lowC) !== null ? `${deg(T.highC)}° high, ${deg(T.lowC)}° low` : ''));
+  if (T) cubes.push(cube('sky', str(T.summary, 60) || 'Weather', `${deg(T.tempC)}°`, num(T.highC) !== null && num(T.lowC) !== null ? `${deg(T.highC)}° high, ${deg(T.lowC)}° low` : ''));
   const y = today().slice(0, 4), Y = years[y], C = Y?.countries.find(c => c.code === L?.countryCode);
-  if (shows('days') && C && !late) cubes.push(cube('here', String(C.days), el('span', '', `${C.days === 1 ? 'day' : 'days'} in ${the(C.name)}`, el('span', 'yr', ` in ${y}`)), !up && isDay(L.since) && L.since.slice(0, 10) <= today() && city ? `In ${city} since ${niceDay(L.since)}` : ''));
-  if (S) cubes.push(cube('walked', n0(S.n), S.ref === today() ? (S.n === 1 ? 'step today' : 'steps today') : `steps on ${niceDay(S.ref)}`));
-  if (M) { const c = cube(M.title.length > 24 ? 'song long' : 'song', '', M.by), t = c.firstElementChild; t.append(linked(M.title.length > 64 ? M.title.slice(0, 62).replace(/\s+\S*$/, '') + '…' : M.title, M.href)); const w = el('div', 'head', el('p', '', M.lead)); t.replaceWith(w); w.append(t); cubes.push(c); }
+  if (shows('days') && C && !late) cubes.push(cube('here', C.name, n0(C.days), 'this year', C.days === 1 ? 'day' : 'days'));
+  if (S) cubes.push(cube('walked', 'Steps', n0(S.n), S.ref === today() ? 'today' : `on ${niceDay(S.ref)}`));
+  if (M) cubes.push(cube(M.title.length > 24 ? 'song long' : 'song', M.lead, linked(M.title.length > 64 ? M.title.slice(0, 62).replace(/\s+\S*$/, '') + '…' : M.title, M.href), M.by));
   cubes = cubes.slice(0, 4);
   const h1 = el('h1', '', el('span', 'say', say + ' '), el('span', 'place under', place)), e = el('section', 'first', h1); if (d.failed) e.append(el('p', 'now', "The latest isn't loading. Try again in a bit."));
   if (cubes.length) { const c = el('div', 'cubes', ...cubes); c.style.setProperty('--n', cubes.length); c.dataset.n = cubes.length; e.append(c); }
@@ -291,38 +280,34 @@ function sky(p, b, T, up) {
 
 /* ---------- The widgets. How to write one is at the top of widgets/travel.js ---------- */
 const chip = (p, x, y, w, h, t = 1, i = markInk()) => { const r = Math.min(w, h) * .27; p.bare(x, y, w, h, r); p.box(i, x, y, w, h, r, t); }; // cut out of whatever's under it, so its ink stays clean
-const month = ref => `in ${inUTC(ref, { month: 'long' })}`;
 const split = s => { const i = s.lastIndexOf(' '); return [s.slice(0, i), s.slice(i + 1)]; };
-const figure = (n, l, cls = 'big') => el('p', 'figure', el('span', cls, String(n)), ' ', el('span', '', l));
+/* What every widget says: a plain label, the number with its unit, and at most one short line. */
+const stat = (label, n, line, unit) => el('div', 'stat', el('p', 'label', label), el('p', 'value', el('span', 'big', String(n)), unit ? ' ' : null, unit ? el('span', 'unit', unit) : null), line ? el('p', 'line', line) : null);
 const specs = [], suppliers = [];
 const now = {
   widget: s => { specs.push(s); }, widgets: f => { suppliers.push(f); },
-  el, str, num, list, n0, n1, many, the, and, isDay, niceDay, inUTC, today, span, dist, split, safe, linked, figure, month, old, dayOf, config,
-  SKY, SUN, LAND, INKS, chip, halftone, photo: src => { photo(src); return art.get(src); }, boxOf, face: (...a) => face(...a), get mark() { return markInk(); }, get inks() { return inkset; }, get years() { return years; },
+  el, str, num, list, n0, n1, many, the, and, isDay, niceDay, inUTC, today, span, dist, split, safe, linked, stat, old, dayOf, config,
+  SKY, SUN, LAND, INKS, chip, halftone, photo: src => { photo(src); return art.get(src); }, boxOf, get mark() { return markInk(); }, get inks() { return inkset; }, get years() { return years; },
 };
 /* What a widget is told about the year that's been picked, and about itself */
 function context(more = {}) {
-  const Y = years[year] || null, current = year === today().slice(0, 4), inside = d => isDay(d) && d.slice(0, 4) === year;
+  const Y = years[year] || null, current = year === today().slice(0, 4), live = !asked;
   return {
-    data, year, Y, current, totals: Y?.totals || {}, flights: Y?.flights || null, phone: W < 620,
-    /* "in 2026", or since when, if counting began or stopped partway through */
-    when: T => { const a = inside(T?.since) && T.since.slice(5, 10) !== '01-01' ? T.since : null, z = inside(T?.until) ? T.until : null; return a && z ? `from ${niceDay(a)} to ${niceDay(z)}` : a ? `since ${niceDay(a)}` : z ? `in ${year}, up to ${niceDay(z)}` : `in ${year}`; },
-    /* This month and this week, for the current year only: [[value, 'in January'], [value, 'this week']], leaving out any that say no more than the total */
-    lately: (b, total = null, get = num) => !current || !b ? [] : [[get(b.month), month(today())], [get(b.week), 'this week']].filter(([v]) => v && v !== total),
+    data, year, Y, current, live, totals: Y?.totals || {}, flights: Y?.flights || null, phone: W < 620,
     ...more,
   };
 }
-const columnsNow = () => { const w = root.clientWidth; return w < 740 ? 2 : w < 1180 ? 4 : 6; }; // so that a cell is never much under 160px, except on the smallest phones
+const columnsNow = () => { const w = root.clientWidth; return w < 740 ? 2 : w < 940 ? 4 : w < 1240 ? 6 : 8; };
+/* On a wide screen the grid is this many rows at most, so all of it is on screen at once */
+const rowsOf = cols => root.clientWidth < 1240 ? Infinity : cols / 2;
 /* '2x1' is two cells wide and one high. 'fullx2' is as wide as the grid and two high; '4x1' is for a strip that leaves room beside it */
-const sizeOf = (z, cols) => { const m = /^([1-5]|full)x([1-6])$/.exec(z); if (!m || (m[1] !== 'full' && (+m[2] > 2 || +m[1] > cols))) return null; return [m[1] === 'full' ? cols : +m[1], +m[2]]; };
-const sizesOf = (s, cols) => Array.isArray(s.sizes) ? s.sizes : s.sizes?.[cols] || s.sizes?.[6] || ['1x1', '2x1'];
-/* Only the widgets under "large" in config.json may be 2x2 on the page, which keeps plenty on one screen. A widget with no other size still can. */
-const allowed = (s, cols) => { const z = sizesOf(s, cols), less = z.filter(q => q !== '2x2'); return list(config.large).includes(s.id) || !less.length ? z : less; };
+const sizeOf = (z, cols) => { const m = /^([1-7]|full)x([1-6])$/.exec(z); if (!m || (m[1] !== 'full' && (+m[2] > 2 || +m[1] > cols))) return null; return [m[1] === 'full' ? cols : +m[1], +m[2]]; };
+const sizesOf = (s, cols) => Array.isArray(s.sizes) ? s.sizes : s.sizes?.[cols] || s.sizes?.any || ['1x1', '2x1'];
 /* Fit widgets into whole rows with no holes. It fills the first empty cell each time, trying the next few widgets at each of their sizes,
-   and keeps the cheapest way there: widgets near their place in the order, at the sizes they like best, without sprawling, most of all where there are six columns, so that plenty fit on a screen. Null if nothing fits exactly. */
-function pack(items, cols, spare = false) {
+   and keeps the cheapest way there: widgets near their place in the order, at the sizes they like best, and in no more than so many rows if there's a limit. Null if nothing fits exactly. */
+function pack(items, cols, spare = false, most = Infinity) {
   const full = (1 << cols) - 1, LOOK = 5, N = items.length;
-  const options = items.map(({ s }) => { const own = allowed(s, cols), wide = own.some(z => /^(full|[3-5])/.test(z)); return [...new Set(spare && !wide ? [...own, '1x1', '2x1'] : own)].filter(z => sizeOf(z, cols)).map(z => [...sizeOf(z, cols), z, (own.includes(z) ? own.indexOf(z) * 1.4 : 9) + (z !== '2x2' && list(config.large).includes(s.id) && own.includes('2x2') ? 20 : 0)]); });
+  const options = items.map(({ s }) => { const own = sizesOf(s, cols), wide = own.some(z => z.startsWith('full')); return [...new Set(spare && !wide ? [...own, '1x1', '2x1'] : own)].filter(z => sizeOf(z, cols)).map(z => [...sizeOf(z, cols), z, own.includes(z) ? own.indexOf(z) * 1.4 : 9]); });
   let states = new Map([['0', { a: 0, b: 0, base: 0, mask: 0, row: 0, cost: 0 }]]);
   for (let n = 0; n < N; n++) {
     const next = new Map();
@@ -332,20 +317,23 @@ function pack(items, cols, spare = false) {
         if (q.mask >> j & 1) continue;
         for (const [w, h, size, dear] of options[q.base + j]) {
           const bits = ((1 << w) - 1) << x, whole = w === cols; if (x + w > cols || q.a & bits || (h > 1 && q.b & bits)) continue;
-          let a = whole ? 0 : q.a | bits, b = whole ? 0 : h > 1 ? q.b | bits : q.b, row = q.row + (whole ? h : 0), base = q.base, mask = q.mask | 1 << j; while (mask & 1) { mask >>= 1; base++; } while (a === full) { a = b; b = 0; row++; }
-          const cost = q.cost + dear + skipped * 1.6 + w * h * (cols > 4 ? 2 : 1) + (q.size === size && w * h > 1 ? .5 : 0), key = `${a},${b},${base},${mask}`, had = next.get(key);
+          let a = whole ? 0 : q.a | bits, b = whole ? 0 : h > 1 ? q.b | bits : q.b, row = q.row + (whole ? h : 0), base = q.base, mask = q.mask | 1 << j; while (mask & 1) { mask >>= 1; base++; } while (a === full) { a = b; b = 0; row++; } if (row + (b ? 2 : a ? 1 : 0) > most) continue;
+          const cost = q.cost + dear + skipped * 1.6 + (most < 99 ? 0 : w * h * .5), key = `${a},${b},${base},${mask},${most < 99 ? row : 0}`, had = next.get(key);
           if (!had || had.cost > cost) next.set(key, { a, b, base, mask, row, cost, size, at: [q.row, x], i: q.base + j, was: q });
         }
         skipped++;
       }
     }
-    states = next.size > 900 ? new Map([...next].sort((p, q) => p[1].cost - q[1].cost).slice(0, 900)) : next; if (!states.size) return null;
+    states = next.size > 1500 ? new Map([...next].sort((p, q) => p[1].cost - q[1].cost).slice(0, 1500)) : next; if (!states.size) return null;
   }
-  const end = [...states.values()].filter(q => !q.a && !q.b).sort((p, q) => p.cost - q.cost)[0]; if (!end) return null;
+  const end = [...states.values()].filter(q => !q.a && !q.b).sort((p, q) => p.cost - q.cost + (most < 99 ? (q.row - p.row) * 4 : 0))[0]; if (!end) return null;
   const out = []; for (let q = end; q.was; q = q.was) out.unshift({ ...items[q.i], size: q.size, row: q.at[0] + 1, col: q.at[1] + 1 }); return { cols, out };
 }
-/* Whatever's there always packs. If a widget's own sizes can't, others are allowed; and one or two alone take fewer columns */
-const packed = (items, cols) => { for (let c = cols; c && items.length; c--) { const q = pack(items, c) || pack(items, c, true); if (q) return q; } return null; };
+/* Whatever's there always packs. If a widget's own sizes can't, others are allowed; and one or two alone take fewer columns.
+   A year that's hardly begun has few widgets, so they get fewer, larger cells rather than a row of small ones */
+function packed(items, cols) {
+  const n = items.length, few = cols > 6 && n < 12 ? 6 : cols; for (let c = few > 4 && n < 6 ? 4 : few; c && n; c--) { const most = rowsOf(c), q = (most < 99 && c % 2 === 0 && (pack(items, c, false, most) || pack(items, c, true, most))) || pack(items, c) || pack(items, c, true); if (q) return q; } return null;
+}
 /* Every widget with something to say about this year, in the order config.json gives. "country-*" there stands for any id that starts that way */
 const placeOf = (id, order = list(config.widgets)) => order.findIndex(o => o === id || (o.endsWith('*') && id.startsWith(o.slice(0, -1))));
 const everyWidget = c => { const all = [...specs]; for (const f of suppliers) try { all.push(...list(f(c))); } catch (e) { console.error('widgets', e); } return all; };
@@ -363,14 +351,10 @@ function widget({ s, v, size, row, col }, cols) {
   if (mine.length) paints.push(p => { const q = boxOf(e), x = p.x; x.save(); x.beginPath(); x.roundRect(q.x, q.y, q.w, q.h, tileR()); x.clip(); for (const f of mine) { x.save(); try { f(p, q); } catch (z) { console.error(s.id, z); } x.restore(); } x.restore(); });
   return e;
 }
-function gridOf(q) {
-  if (!q) return null; const e = el('div', 'grid', ...q.out.map(t => widget(t, q.cols))), h = q.out[0].s.heading; e.style.setProperty('--c', q.cols);
-  return el('section', 'numbers', h ? el('div', 'top', el('h2', '', h)) : el('h2', 'sr', `${year} in numbers`), e);
-}
-/* The map lies across the grid. Of the widgets listed before "map", as many as fill whole rows go above it, and the rest lead the ones below. */
-function grids(cut) {
-  const cols = columnsNow(), all = present(), at = placeOf('map'), up = q => { const i = placeOf(q.s.id); return cut && i >= 0 && i < at; }, above = all.filter(up); let a = null; while (above.length && !(a = pack(above, cols))) above.pop();
-  return { above: gridOf(a), below: gridOf(packed(all.filter(q => !above.includes(q)), cols)) };
+/* Everything about the year, in one grid under its heading */
+function theGrid() {
+  const q = packed(present(), columnsNow()); if (!q && !asked) return null; const e = el('section', 'numbers', el('div', 'top', el(asked ? 'h1' : 'h2', '', `Here's my ${year} in data`), otherYears()));
+  if (q) { const g = el('div', 'grid', ...q.out.map(t => widget(t, q.cols))); g.style.setProperty('--c', q.cols); e.append(g); } return e;
 }
 /* ?widget=steps shows one widget by itself at each of its sizes, and again for each of its test cases */
 const solo = ask.get('widget');
@@ -425,243 +409,23 @@ function halftone(p, im, q, r) {
   v.forEach((t, i) => { g.data[i * 4] = 255 * Math.max(0, Math.min(1, 1 - (t - lo) / (hi - lo))); g.data[i * 4 + 1] = 255; g.data[i * 4 + 2] = g.data[i * 4]; g.data[i * 4 + 3] = 255; }); x.putImageData(g, 0, 0);
   p.bare(q.x, q.y, q.w, q.h, r); const z = p.x; z.save(); z.beginPath(); z.roundRect(q.x, q.y, q.w, q.h, r); z.clip(); z.globalCompositeOperation = 'source-over'; z.drawImage(c, q.x, q.y, q.w, q.h); z.restore();
 }
-/* ---------- THE YEAR: every stay is a drop of glass, and stays in the same country melt together. ----------
-   TO PUT IT IN THE PAGE
-   1. Put this in place of the YEAR block in now.js, everything from its "THE YEAR" comment down to "The switch between years".
-      Add year.css to the end of now.css, and take out the old rules for .cal, .which and .lands.
-   2. Two hooks. In press.show, first thing inside the braces of the loop over `glass`:
-        if (g.draw) { g.draw(); continue; }
-      In flat(), just before the line that draws lenses:
-        for (const g of glass) g.flat?.(x, k);
-   3. YEAR.glass() has to be pushed onto `glass` after the page hands out its stains, as layout() does now, and YEAR.set() has to run before the page is measured.
-   WHAT THE PAGE CALLS
-     make() returns the section, or null. Call it after emptying `paints`.    set() places the drops.    glass() returns its one sheet of glass.
-     forget() drops the chosen country. When the year changes: set `year`, then YEAR.forget(), then remake(). That's what turnTo() already does.
-   WHAT IT USES FROM THE PAGE
-     data, years, year, W, press, inkset, paints, glass, page, calm, NOISE, VERT, el, many, the, list, str, inUTC, isDay, boxOf, rgb, again, flat, switcher, shows.
-     It adds one program to press.P, called pools, and uses texture units 3, 4 and 5.
-   SETTINGS
-     Colours come from the palette. With `stains` there's one glass colour for each country; without, pale and dark tones of `sky` and `sun` cut with patterns.
-     `stain` is how strong the colour is. The light is press.light, so the page's own REACH and settling time set how much it moves; there's no other movement.
-     MOST is how long a stay can get before the drop buds another one. */
-const YEAR = (() => {
-  const CLEAR = [.9, .94, .97], NONE = 255, MOST = 45; // a stay longer than MOST days starts another drop when the month turns
-  let stage = null, groups = [], drops = [], pick = null, G = null, mixed = 1, swept = 1, came = false, moving = 0; const kept = new Map();
-  const { hypot, sqrt, abs, min, max, cos, sin, PI, exp } = Math, clamp = (v, a, b) => max(a, min(b, v)), small = () => W < 620;
-
-  /* Days at sea are known, but in no country: in the timeline they have a place and no country code */
-  const SEA = '~', seaDays = () => { const out = new Set(); for (const t of list(data.years?.[year]?.timeline)) if (!t.countryCode && str(t.city, 60) && isDay(t.from) && isDay(t.to)) for (const d of years[year].days) if (!d.ahead && !d.code && d.date >= t.from && d.date <= t.to) out.add(d.date); return out; };
-  /* ---------- Reading the year: one drop for each stay ---------- */
-  function read(Y) {
-    const out = [], sea = seaDays(); let l = null;
-    for (let i = 0; i < Y.elapsed; i++) { const d = Y.days[i], c = d.code || (sea.has(d.date) ? SEA : null), turns = d.date.slice(8) === '01'; if (!l || l.code !== c || (turns && i - l.a >= MOST)) out.push(l = { code: c, a: i, b: i, cities: [], after: l && l.code === c ? l : null }); l.b = i + 1; if (d.code && d.city && !l.cities.includes(d.city)) l.cities.push(d.city); }
-    const known = new Set(out.map(s => s.code)); for (const c of Y.countries) if (!known.has(c.code)) out.push({ code: c.code, a: null, days: c.days, cities: [], after: null }); // no dates for it, so just its days
-    return out;
-  }
-  const said = new Map(), dayName = (i, m) => { const d = years[year].days[i].date, k = m + d; let t = said.get(k); if (!t) said.set(k, t = inUTC(d, { day: 'numeric', month: m })); return t; }, monthOf = i => years[year].days[i].date.slice(5, 7);
-  const dates = (s, end = s.b, m = 'short') => s.a === null ? '' : end - s.a <= 1 ? dayName(s.a, m) : `${monthOf(s.a) === monthOf(end - 1) ? +years[year].days[s.a].date.slice(8) : dayName(s.a, m)} to ${dayName(end - 1, m)}`;
-  const listed = a => a.length < 2 ? a[0] || '' : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`;
-  /* Countries keep their colour: it's set by the order I first went to them, over every year */
-  function order() { const seen = new Map(); for (const y of Object.values(years)) { for (const d of y.days) if (d.code && !seen.has(d.code)) seen.set(d.code, seen.size); for (const c of y.countries) if (!seen.has(c.code)) seen.set(c.code, seen.size); } return seen; }
-
-  /* ---------- The page part ---------- */
-  function make() {
-    stage = null; drops = []; if (!year || !shows('countries')) return null;
-    const Y = years[year], C = Y.countries, e = el('section', 'year'), stays = read(Y);
-    const head = C.length || Y.elapsed ? "Where I've been" : `${year}, with no days filled in yet`;
-    e.append(el('div', 'top', el('h2', '', head), switcher())); if (!Y.elapsed && !C.length) return e;
-    const nth = order(); groups = C.map(c => ({ ...c, nth: nth.get(c.code) })); for (const [code, name] of [[SEA, 'At sea'], [null, 'Not sure where']]) { const n = stays.reduce((n, s) => n + (s.code === code ? s.b - s.a : 0), 0); if (n) groups.push({ code, name, days: n, nth: -1 }); }
-    stage = el('div', 'pools');
-    groups.forEach((g, i) => { g.i = i; g.all = stays.filter(s => s.code === g.code); const b = g.el = el('button', 'pool'); b.type = 'button'; b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', 'false'); b.setAttribute('aria-label', `${g.name}, ${many(g.days, 'day')}${g.all[0]?.a !== null && g.all.length ? ': ' + g.all.map(s => dates(s, s.b, 'long') + (s.cities.length ? ` in ${listed(s.cities)}` : '')).join('; ') : ''}`); b.onclick = () => choose(pick === g ? null : g); stage.append(b); });
-    /* Which drop is under the pointer is worked out from the drops themselves, as browsers disagree about presses on parts that stick out of a button */
-    const under_ = ev => { const o = stage.getBoundingClientRect(), x = ev.clientX - o.left, y = ev.clientY - o.top; let best = 1, who = null; for (const d of drops) { const v = hypot(x - d.x, y - d.y) / max(d.r * sqrt(G.st), 24); if (v < best) { best = v; who = d.g; } } return who; };
-    stage.addEventListener('click', ev => { if (ev.target.closest('.pool')) return; ev.stopPropagation(); const g = under_(ev); choose(g === pick ? null : g); }); stage.addEventListener('pointermove', ev => { stage.style.cursor = ev.pointerType === 'mouse' && under_(ev) ? 'pointer' : ''; });
-    paints.push(paint); e.append(stage); return e;
-  }
-  addEventListener('click', e => { if (stage && pick && !e.target.closest?.('.pool')) choose(null); });
-  addEventListener('keydown', e => { if (e.key === 'Escape' && stage && pick) choose(null); });
-  /* Choosing a country leaves the others clear, and says which cities instead of when */
-  function choose(g) {
-    if (!stage || pick === g) return; pick = g; for (const q of groups) q.el.setAttribute('aria-checked', q === g); write(); colour(); if (!press.gl) return flat();
-    mixed = calm.matches ? 1 : 0; again([stage]); if (mixed) return; turn(420, f => { mixed = f * f * (3 - 2 * f); });
-  }
-  function turn(long, set) { cancelAnimationFrame(moving); let t0 = 0; const go = t => { t0 ||= t; const f = min(1, (t - t0) / long); set(f); if (G && press.gl) press.show({ x: G.x, y: G.y, w: G.w, h: G.h }, glass); if (f < 1) moving = requestAnimationFrame(go); }; moving = requestAnimationFrame(go); }
-
-  /* ---------- What each drop says, and whether that fits inside it ---------- */
-  const pen = document.createElement('canvas').getContext('2d'), widths = new Map();
-  const wide = (t, f) => { const k = f + t; let v = widths.get(k); if (v === undefined) { pen.font = f; widths.set(k, v = pen.measureText(t).width); } return v; };
-  const word = () => small() ? 16 : 17, sans = () => `600 ${word()}px "Familjen Grotesk"`, serif = s => `500 ${s}px Sentient`;
-  const halves = t => { const q = t.split(' to '); if (q.length > 1) return [q[0] + ' to', q[1]]; const s = t.split(' '), n = Math.ceil(s.length / 2); return s.length > 1 ? [s.slice(0, n).join(' '), s.slice(n).join(' ')] : [t]; };
-  function fits(rows, r) { const H = rows.reduce((s, q) => s + q.h, 0); let y = -H / 2; for (const q of rows) { const far = max(abs(y + q.h * .12), abs(y + q.h * .88)); if (far >= r || q.w / 2 > sqrt(r * r - far * far) - (q.w > 60 ? 8 : 5)) return null; y += q.h; } return rows; }
-  /* Rows inside the drop, and rows that have to go beside it */
-  function dress(d, r, main, when, days) {
-    const lh = word() * 1.24, T = (t, f = sans(), h = lh, c = 'w') => ({ t, w: wide(t, f), h, c }), out = rows => rows.length ? { rows, w: max(...rows.map(q => q.w)) + 4, h: rows.length * lh } : null;
-    if (!main) { if (!when) return { in: [], out: null }; const a = fits([T(when)], r) || fits(halves(when).map(t => T(t)), r + 8) || (when.includes(' to ') && fits([when.split(' to ')[0], 'to', when.split(' to ')[1]].map(t => T(t, sans(), word() * 1.08)), r + 8)); return a ? { in: a, out: null } : { in: [], out: out([T(when)]) }; }
-    const N = String(days), names = [d.g.name], num_ = s => ({ t: N, w: wide(N, serif(s)), h: s * .8, c: 'n', s }), gap = { t: '', w: 0, h: lh * .45, c: '' }, D = when ? [T(when)] : [];
-    for (const s of small() ? [148, 74, 44] : [260, 148, 104, 74]) { const big = s > 100 && !small(), n = T(d.g.name, big ? serif(30) : sans(), big ? 42 : lh, big ? 'b' : 'w'), air = { ...gap, h: s * .13 }; if (s > r * 1.1) continue; const many_ = d.g.live > 1 && D.length ? [gap] : []; const a = fits([num_(s), air, n, ...many_, ...D], r - (s > 100 ? 13 : 6)) || (s < 100 && d.g.name.includes(' ') && fits([num_(s), air, ...halves(d.g.name).map(t => T(t)), ...D], r)); if (a) return { in: a, out: null }; }
-    if (small() && d.g.live > 1 && D.length) for (const s of [44, 38, 34]) for (const nm of [[d.g.name], halves(d.g.name)]) for (const dd of [[when], halves(when)]) { const a = fits([num_(s), { ...gap, h: s * .1 }, ...[...nm, ...dd].map(t => T(t, sans(), word() * 1.12))], r + 3); if (a) return { in: a, out: null }; }
-    if (d.g.live > 1 && D.length) for (const s of [74, 44, 30]) for (const nm of [[d.g.name], halves(d.g.name)]) { const a = fits([num_(s), { ...gap, h: s * .13 }, ...nm.map(t => T(t))], r); if (a) return { in: a, out: out(D) }; }
-    const s = [74, 44, 30, word()].find(s => fits([num_(s)], r + (s < 20 ? 5 : s < 31 ? 1 : -8))) || word(); const max_ = small() ? 104 : 190; const nm = names.flatMap(t => wide(t, sans()) > max_ ? halves(t) : [t]).map(t => T(t)); return { in: [num_(s)], out: out([...nm, ...D]) };
-  }
-
-  /* ---------- Finding a place for everything ----------
-     The year is played through from its first day, and every day starts from where the day before left off.
-     So a drop grows and makes a little room for others, but it's never dealt out somewhere new. */
-  const radius = (s, r, dx, dy) => { if (s === 1) return r; const a = r * sqrt(s), b = r / sqrt(s), l = hypot(dx, dy); return l < 1e-6 ? b : a * b / hypot(b * dx / l, a * dy / l); };
-  function settle(w, base, spare) {
-    const Y = years[year], phone = small(), flatter = min(1, base / w) ** 2.2, steep = phone ? .55 : 1, gap = phone ? 9 : 15, nodes = [], R0 = phone ? 11 : 14, live = groups.map(() => ({ days: 0, main: null, n: 0 })); let c = 1, st = 1, undated = drops.filter(d => d.a === null);
-    const end = max(Y.elapsed, 1), rect = (d, way = d.way) => { const o = d.say.out; if (!o) return null; const a = d.r * sqrt(st), b = d.r / sqrt(st); return way === 'f' ? { x: d.x + d.off[0] - o.w / 2, y: d.y + d.off[1] - o.h / 2, w: o.w, h: o.h } : way === 'l' ? { x: d.x - a - o.w - 5, y: d.y - o.h / 2, w: o.w, h: o.h } : way === 'r' ? { x: d.x + a + 5, y: d.y - o.h / 2, w: o.w, h: o.h } : { x: d.x - o.w / 2, y: way === 'u' ? d.y - b - o.h - 3 : d.y + b + 3, w: o.w, h: o.h }; };
-    const clash = (d, x, y) => { let s = 0; for (const o of nodes) if (o !== d) { const dx = x - o.x, dy = y - o.y, l = hypot(dx, dy), q = radius(st, d.r, dx, dy) + radius(st, o.r, dx, dy) + (o.g === d.g ? -.2 * min(d.r, o.r) : gap); s += max(0, q - l); if (o.R) { const px = clamp(x, o.R.x, o.R.x + o.R.w), py = clamp(y, o.R.y, o.R.y + o.R.h); s += max(0, d.r + 5 - hypot(x - px, y - py)); } } return s + max(0, abs(x) + d.r - w / 2) * 2; };
-    const heart = g => { let x = 0, y = 0, m = 0; for (const o of nodes) if (o.g === g) { const v = o.r * o.r; x += o.x * v; y += o.y * v; m += v; } return m ? [x / m, y / m] : [0, 0]; }, away = (g, x, y, k) => { const [a, b] = heart(g); return hypot(x - a, (y - b) * k); };
-    function born(d) {
-      d.r = max(R0, c * sqrt(d.days)); d.way = 'd'; const kin = d.after ? [d.after] : nodes.filter(o => o.g === d.g); let best = [1e9, 0, 0, null];
-      if (kin.length) for (const o of kin) for (let i = 0; i < 32; i++) { const a = i / 32 * 2 * PI + .3, l = (radius(st, o.r, cos(a), sin(a)) + radius(st, d.r, cos(a), sin(a))) * .86, x = o.x + cos(a) * l, y = o.y + sin(a) * l, s = clash(d, x, y) + hypot(x * flatter, y) * .06 + away(d.g, x, y, phone ? 1 : 1.7) * .35; if (s < best[0]) best = [s, x, y, o]; }
-      else if (nodes.length) { let low = 1e9, high = -1e9; for (const o of nodes) { low = min(low, o.y - o.r); high = max(high, o.y + o.r); } for (let y = low - 60; y < high + 60; y += 16) for (let x = -w / 2 + 20; x < w / 2 - 20; x += 16) { const s = clash(d, x, y) * 4 + hypot(x * flatter, y) * .35; if (s < best[0]) best = [s, x, y, null]; } }
-      else best = [0, 0, 0, null]; [, d.x, d.y, d.to] = best; if (d.to) { const dx = d.x - d.to.x, dy = d.y - d.to.y; d.way = abs(dx) > abs(dy) * 1.2 ? (dx > 0 ? 'r' : 'l') : dy > 0 ? 'd' : 'u'; } nodes.push(d);
-    }
-    function size(e) {
-      const total = nodes.reduce((s, d) => s + d.days, 0) || 1; st = phone ? 1 : 1 + .62 * exp(-(e - 1) / 45) * min(1, (total - 1) / 5); if (st < 1.012) st = 1; const most = max(...nodes.map(d => d.days), 1), share = (phone ? .4 : .39) - .18 * exp(-(total - 1) / 7);
-      c = min(sqrt(share * w * base / PI / total), .455 * base * sqrt(st) / sqrt(most), .47 * w / sqrt(st) / sqrt(most)) * spare;
-      for (const g of live) g.n = 0; for (const d of nodes) { d.r = max(R0, c * sqrt(d.days)); const g = live[d.g.i]; g.n++; if (!g.main || d.days > g.main.days * 1.15) g.main = d; }
-      for (const d of nodes) { const g = live[d.g.i]; d.g.live = g.n; const m = g.main === d, when = dates(d, d.a + d.days), k = [d.r | 0, m, g.n > 1, m ? g.days : '', when].join(); if (d.key !== k) { d.key = k; d.say = dress(d, d.r, m, when, e >= end ? d.g.days : g.days); d.main = m; } }
-    }
-    const inner = d => { const q = d.say.in; if (!q.length) return null; const w = max(...q.map(r => r.w)), h = q.reduce((s, r) => s + r.h, 0); return { x: d.x - w / 2, y: d.y - h / 2, w, h }; }, over = (a, b) => max(0, min(min(a.x + a.w, b.x + b.w) - max(a.x, b.x) + 6, min(a.y + a.h, b.y + b.h) - max(a.y, b.y) + 2));
-    /* A label moves to another side of its drop only if something has really come to be in its way */
-    const blocked = (d, way) => { const R = rect(d, way); let s = max(0, -w / 2 - R.x, R.x + R.w - w / 2) * 3; for (const o of nodes) { if (o === d) continue; const px = clamp(o.x, R.x, R.x + R.w), py = clamp(o.y, R.y, R.y + R.h); s += max(0, radius(st, o.r, o.x - px, o.y - py) + 3 - hypot(o.x - px, o.y - py)) * (o.g === d.g ? .3 : 1); if (o.g === d.g) { const I = inner(o); if (I) s += over(R, I) * 2; } if (o.R) s += max(0, min(min(R.x + R.w, o.R.x + o.R.w) - max(R.x, o.R.x), min(R.y + R.h, o.R.y + o.R.h) - max(R.y, o.R.y))); } return s; };
-    function turnLabels() { for (const d of nodes) if (d.say?.out) { const now = blocked(d, d.way); if (now < 12) continue; let best = now - 12; for (const k of 'durl') { const v = blocked(d, k); if (v < best) { best = v; d.way = k; } } } }
-    function ease(times, pull) {
-      for (let t = 0; t < times; t++) {
-        if (pull) for (const g of groups) if (g.live > 2) { const [x, y] = heart(g); for (const d of nodes) if (d.g === g) { d.x += (x - d.x) * (phone ? .02 : .012); d.y += (y - d.y) * (phone ? .02 : .034); } }
-        for (const d of nodes) { if (!d.to) { d.x -= d.x * pull * flatter; d.y -= d.y * pull * steep; } d.m = 1 / (d.r * d.r + 60); }
-        for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) { const a = nodes[i], b = nodes[j]; const tied = a.to === b || b.to === a, reach = (a.r + b.r) * 1.3 + gap; let dx = b.x - a.x, dy = b.y - a.y; if (!tied && (abs(dx) > reach || abs(dy) > reach)) continue; let l = hypot(dx, dy); if (l < .01) { dx = .01 * (j - i); dy = .01; l = hypot(dx, dy); } const sum = radius(st, a.r, dx, dy) + radius(st, b.r, dx, dy), kin = a.g === b.g; let q = 0; if (tied) q = (sum * .86 - l) * .5; else if (kin) q = max(0, sum * .88 - l) * .5; else q = max(0, sum + gap - l) * .6; if (q) { const k = q / l / (a.m + b.m); a.x -= dx * k * a.m; a.y -= dy * k * a.m; b.x += dx * k * b.m; b.y += dy * k * b.m; } }
-        for (const d of nodes) d.R = rect(d);
-        for (let i = 0; i < nodes.length; i++) { const a = nodes[i], R = a.R; if (!R) continue; for (let j = 0; j < nodes.length; j++) { if (i === j) continue; const b = nodes[j]; if (abs(b.y - R.y) > 400 || a.g === b.g) continue; const px = clamp(b.x, R.x, R.x + R.w), py = clamp(b.y, R.y, R.y + R.h); let dx = b.x - px, dy = b.y - py, l = hypot(dx, dy); const rr = radius(st, b.r, dx, dy) + 5; if (l < rr) { if (l < .5) { dx = b.x - R.x - R.w / 2; dy = (b.y - R.y - R.h / 2) * 2 + .1; l = hypot(dx, dy); } const q = (rr - min(l, rr)) * .5 + .2, k = q / l / (a.m + b.m); a.x -= dx * k * a.m; a.y -= dy * k * a.m; b.x += dx * k * b.m; b.y += dy * k * b.m; }
-          if (b.R && j > i) { const S = b.R, ox = min(R.x + R.w, S.x + S.w) - max(R.x, S.x) + 9, oy = min(R.y + R.h, S.y + S.h) - max(R.y, S.y) + 2; if (ox > 0 && oy > 0) { const k = .5 / (a.m + b.m); if (ox < oy * 1.4) { const s = R.x + R.w / 2 < S.x + S.w / 2 ? 1 : -1; a.x -= s * ox * k * a.m; b.x += s * ox * k * b.m; } else { const s = R.y + R.h / 2 < S.y + S.h / 2 ? 1 : -1; a.y -= s * oy * k * a.m; b.y += s * oy * k * b.m; } } } } }
-        for (const d of nodes) { const a = d.r * sqrt(st) + 4, R = d.R = rect(d); let l = d.x - a, r = d.x + a; if (R) { l = min(l, R.x); r = max(r, R.x + R.w); } if (l < -w / 2) d.x += -w / 2 - l; else if (r > w / 2) d.x -= r - w / 2; }
-      }
-    }
-    /* If something's still wedged in, it goes to the nearest place with room for it and its label */
-    function hop(most) {
-      const cost = (d, x, y, way, cap = 1e9) => { const px = d.x, py = d.y; d.x = x; d.y = y; const R = rect(d, way); let s = max(0, abs(x) + d.r * sqrt(st) + 3 - w / 2); if (R) s += max(0, -w / 2 - R.x, R.x + R.w - w / 2) * 4; if (R && way === 'f') { const I = inner(d); if (I) s += over(R, I) * 3; } for (const o of nodes) { if (s > cap) break; if (o === d) continue; const dx = x - o.x, dy = y - o.y, kin = o.g === d.g; if (abs(dx) > 330 + d.r + o.r || abs(dy) > 150 + d.r + o.r) continue; if (!kin) s += max(0, radius(st, d.r, dx, dy) + radius(st, o.r, dx, dy) + gap * .7 - hypot(dx, dy)); const to = (Q, o) => { if (kin) { const I = inner(o); return I ? over(Q, I) * 2 : 0; } const px = clamp(o.x, Q.x, Q.x + Q.w), py = clamp(o.y, Q.y, Q.y + Q.h); return max(0, radius(st, o.r, o.x - px, o.y - py) + 3 - hypot(o.x - px, o.y - py)); }; if (R) s += to(R, o); if (o.R) { s += to(o.R, d); if (R) s += max(0, min(min(R.x + R.w, o.R.x + o.R.w) - max(R.x, o.R.x) + 6, min(R.y + R.h, o.R.y + o.R.h) - max(R.y, o.R.y))); } } d.x = px; d.y = py; return s; };
-      for (const d of nodes) d.R = rect(d); for (const d of [...nodes].sort((a, b) => a.r - b.r)) { let now = cost(d, d.x, d.y, d.way); if (now < most) continue; for (const k of 'durl') { const v = d.say.out ? cost(d, d.x, d.y, k) : now; if (v < now) { now = v; d.way = k; } } d.R = rect(d); if (now < most) continue;
-        if (live[d.g.i].n > 1) { if (most < 2 && d.say.out) { const was = [d.way, d.off], o = d.say.out; let good = null; for (let q = 0; q < 70; q += 5) for (let i = 0; i < 40; i++) { const a = i / 40 * 2 * PI, x = cos(a), y = sin(a), t = min(abs(x) < .01 ? 1e9 : o.w / 2 / abs(x), abs(y) < .01 ? 1e9 : o.h / 2 / abs(y)); d.off = [clamp(x * (d.r + 4 + q + t), o.w / 2 - w / 2 - d.x, w / 2 - o.w / 2 - d.x), y * (d.r + 4 + q + t)]; const v = cost(d, d.x, d.y, 'f', now) + q * .12; if (v < now) { now = v; good = d.off; } } if (good) { d.way = 'f'; d.off = good; } else [d.way, d.off] = was; d.R = rect(d); } continue; }
-        find: for (let q = 6; q < 900; q += q < 60 ? 6 : 12) for (let i = 0, n = max(8, min(48, q / 4 | 0)); i < n; i++) for (const k of d.say.out ? 'durl' : [d.way]) { const x = d.x + cos(i / n * 2 * PI) * q, y = d.y + sin(i / n * 2 * PI) * q; if (cost(d, x, y, k, .5) < .5) { d.x = x; d.y = y; d.way = k; d.R = rect(d); break find; } } }
-    }
-    for (let e = 1; e <= Y.elapsed; e++) { const d = drops.find(q => q.a !== null && e - 1 >= q.a && e - 1 < q.b); if (!d) continue; d.days = e - d.a; live[d.g.i].days++; if (d.days === 1) { size(e); born(d); } size(e); turnLabels(); ease(6, .02); hop(9); }
-    for (const d of undated) { live[d.g.i].days = d.days; size(end); born(d); size(end); ease(30, .012); }
-    turnLabels(); ease(160, .004); ease(120, 0); hop(.6); hop(.6); hop(.6); for (const d of nodes) d.R = rect(d);
-    let worst = 0; for (const a of nodes) for (const b of nodes) { if (a === b) continue; const dx = b.x - a.x, dy = b.y - a.y; if (a.g !== b.g) worst = max(worst, radius(st, a.r, dx, dy) + radius(st, b.r, dx, dy) + 6 - hypot(dx, dy)); if (a.R && a.g !== b.g) { const px = clamp(b.x, a.R.x, a.R.x + a.R.w), py = clamp(b.y, a.R.y, a.R.y + a.R.h); worst = max(worst, radius(st, b.r, b.x - px, b.y - py) + 1 - hypot(b.x - px, b.y - py)); if (b.R) worst = max(worst, min(min(a.R.x + a.R.w, b.R.x + b.R.w) - max(a.R.x, b.R.x) + 5, min(a.R.y + a.R.h, b.R.y + b.R.h) - max(a.R.y, b.R.y))); } }
-    let u = 1e9, v = -1e9, lo = 1e9, hi = -1e9; for (const d of nodes) { const b = d.r / sqrt(st), a = d.r * sqrt(st); lo = min(lo, d.x - a, d.R ? d.R.x : 1e9); hi = max(hi, d.x + a, d.R ? d.R.x + d.R.w : -1e9); u = min(u, d.y - b, d.R ? d.R.y : 1e9); v = max(v, d.y + b, d.R ? d.R.y + d.R.h : -1e9); }
-    return { worst, st, c, nodes, side: (lo + hi) / 2, mid: (u + v) / 2, tall: v - u };
-  }
-
-  function set() {
-    if (!stage) return; const Y = years[year], w = stage.clientWidth, base = small() ? clamp(innerHeight - 250, 440, 600) : clamp(innerHeight - 190, 500, 700); drops = groups.flatMap(g => g.all.map(s => ({ ...s, s, g }))).sort((a, b) => (a.a ?? 999) - (b.a ?? 999)); for (const d of drops) d.after = d.after ? drops.find(q => q.s === d.after) : null;
-    /* Played through once for each size of window, and kept */
-    const key = [year, w, base, Y.elapsed, Y.known, drops.length].join(), had = kept.get(key); let P; if (had?.years === years) { P = had.P; drops = P.nodes; for (const d of drops) d.g = groups[d.g.i]; } else { const room = small() ? 1e9 : max(560, innerHeight - 120); for (let i = 0, k = 1; i < 3; i++) { P = settle(w, base, k); if (P.tall < room || i === 2) break; k *= min(.94, sqrt(room / P.tall) * .97); for (const d of drops) Object.assign(d, { key: null, say: null, to: null, R: null, days: d.a === null ? d.s.days : 0 }); } P.nodes.forEach(d => { d.x -= P.side; d.y -= P.mid; if (d.R) { d.R.x -= P.side; d.R.y -= P.mid; } d.x0 = d.x; d.y0 = d.y; d.R0 = d.R && { ...d.R }; }); kept.set(key, { P, years }); }
-    const h = max(P.tall + 12, small() ? 300 : 420); stage.style.height = h + 'px'; G = { st: P.st, c: P.c, worst: P.worst, w0: w, h0: h }; for (const d of drops) { d.x = d.x0 + w / 2; d.y = d.y0 + h / 2; d.R = d.R0 && { ...d.R0, x: d.R0.x + w / 2, y: d.R0.y + h / 2 }; } write();
-  }
-  /* The words. When a country is chosen its cities take the place of its dates */
-  function write() {
-    for (const e of stage.querySelectorAll('span')) e.remove();
-    for (const g of groups) { const D = drops.filter(d => d.g === g), k = sqrt(G.st), x = min(...D.map(d => d.x - d.r * k)), y = min(...D.map(d => d.y - d.r)), b = g.box = [x, y, max(...D.map(d => d.x + d.r * k)) - x, max(...D.map(d => d.y + d.r)) - y]; g.el.style.cssText = `left:${x}px;top:${y}px;width:${b[2]}px;height:${b[3]}px`; }
-    for (const d of drops) { const at = pick === d.g && d.cities.length, when = dates(d, d.a + d.days), put = (q, x, y) => { let t = q.t; if (!t) return; const e = el('span', q.c, t); e.style.left = x - d.g.box[0] + 'px'; e.style.top = y - d.g.box[1] + 'px'; if (q.s) e.style.fontSize = q.s + 'px'; d.g.el.append(e); return e; };
-      const swap = rows => { if (!at) return rows; const isDate = q => q.c === 'w' && when && (q.t === when || halves(when).includes(q.t) || [...when.split(' to '), 'to'].includes(q.t)), i = rows.findIndex(isDate); if (i < 0) return rows; const n = rows.filter(isDate).length, room = d.say.out ? 1e3 : max(...rows.filter(isDate).map(q => q.w), 1.6 * d.r), can = t => wide(t, sans()) <= room, t = listed(d.cities), H = halves(t), new_ = can(t) ? [t] : n > 1 && H.every(can) ? H : can(d.cities[0]) && d.cities.length < 2 ? [d.cities[0]] : can(many(d.cities.length, 'city', 'cities')) && d.cities.length > 1 ? [many(d.cities.length, 'city', 'cities')] : null; if (!new_) return rows; const o = rows.filter(q => !isDate(q)); o.splice(i, 0, ...new_.map(t => ({ ...rows[i], t, w: wide(t, sans()) }))); return o; };
-      const I = swap(d.say.in); let y = d.y - I.reduce((s, q) => s + q.h, 0) / 2; for (const q of I) { put(q, d.x, y + q.h / 2); y += q.h; }
-      if (d.say.out) { const O = swap(d.say.out.rows); O.forEach((q, i) => { const e = put(q, d.way === 'r' ? d.R.x : d.way === 'l' ? d.R.x + d.R.w : d.R.x + d.R.w / 2, d.R.y + (i + .5) * d.say.out.h / O.length); if (e && d.way === 'r') e.style.transform = 'translate(0,-50%)'; if (e && d.way === 'l') e.style.transform = 'translate(-100%,-50%)'; }); } }
-  }
-
-  /* ---------- The glass: one sheet of distances, below zero inside a drop ---------- */
-  const smooth = (a, b, k) => { const m = max(0, 1 - abs(a - b) / k); return min(a, b) - m * m * k / 4; };
-  function melt() {
-    const pad = 8, cw = Math.ceil(G.w0) + 2 * pad, ch = Math.ceil(G.h0) + 2 * pad, n = cw * ch, k = small() ? 18 : 32, d = new Float32Array(n).fill(100), who = new Uint8Array(n).fill(NONE), deep = new Uint8Array(n), st = G.st, sx = sqrt(st), t = new Float32Array(n);
-    for (const g of groups) { const mine = drops.filter(q => q.g === g); let bx = cw, by = ch, ex = 0, ey = 0;
-      const lay = (x0, y0, x1, y1, f, k) => { x0 = max(0, Math.floor(x0)); y0 = max(0, Math.floor(y0)); x1 = min(cw, Math.ceil(x1)); y1 = min(ch, Math.ceil(y1)); bx = min(bx, x0); by = min(by, y0); ex = max(ex, x1); ey = max(ey, y1); for (let y = y0; y < y1; y++) for (let x = x0, i = y * cw + x0; x < x1; x++, i++) { const v = f(x - pad, y - pad); t[i] = smooth(t[i], v, k); } };
-      t.fill(100); const far = 46;
-      for (const q of mine) { const a = q.r * sx, b = q.r / sx, m = q.days, one = q.r / sqrt(m) * 1.08, body = m === 1 ? 1 : clamp(1.32 - one / (small() ? 72 : 115), .55, .985), A = a * body, B = b * body;
-        // each day is a bulge while there are few of them, and they smooth out as there get to be more
-        if (m > 1 && body < .985) { let mx = 0, my = 0; const P = Array.from({ length: m }, (_, i) => { const f = sqrt((i + .5) / m), an = i * 2.39996 + .5; return [cos(an) * f * (a - one * .86), sin(an) * f * (b - one * .86)]; }); for (const p of P) { mx += p[0] / m; my += p[1] / m; } for (const p of P) { const X = q.x + p[0] - mx, Y = q.y + p[1] - my; lay(X - one - far, Y - one - far, X + one + far, Y + one + far, (x, y) => hypot(x - X, y - Y) - one, k); } }
-        const flat_ = abs(A - B) < 1; lay(q.x - a - far, q.y - b - far, q.x + a + far, q.y + b + far, flat_ ? (x, y) => hypot(x - q.x, y - q.y) - A : (x, y) => { const X = x - q.x, Y = y - q.y, u = hypot(X / A, Y / B), v = hypot(X / A / A, Y / B / B); return v < 1e-6 ? -min(A, B) : u * (u - 1) / v; }, k); }
-      const bev = q => clamp(q.r * .62, 9, small() ? 26 : 44); for (let y = by; y < ey; y++) for (let x = bx, i = y * cw + bx; x < ex; x++, i++) if (t[i] < d[i]) { d[i] = t[i]; who[i] = g.i; let s = 0, sum = 0; if (mine.length > 1) { for (const q of mine) { const v = 1 / (1 + max(0, hypot(x - pad - q.x, y - pad - q.y) - q.r * .6)) ** 2; s += v; sum += v * bev(q); } deep[i] = sum / s * 4; } else deep[i] = bev(mine[0]) * 4; } }
-    const bytes = new Uint8Array(n * 4); for (let j = 0, i = 0; j < ch; j++) for (let q = 0; q < cw; q++, i++) { const gx = q && q < cw - 1 ? (d[i + 1] - d[i - 1]) / 2 : 0, gy = j && j < ch - 1 ? (d[i + cw] - d[i - cw]) / 2 : 0, v = Math.round((clamp(d[i], -127, 127) + 128) / 256 * 65535); bytes[i * 4] = v >> 8; bytes[i * 4 + 1] = v & 255; bytes[i * 4 + 2] = clamp((gx + 1) * 127.5, 0, 255); bytes[i * 4 + 3] = clamp((gy + 1) * 127.5, 0, 255); }
-    const b = boxOf(stage); Object.assign(G, { d, who, deep, cw, ch, bytes, pad, x: b.x - pad, y: b.y - pad, w: cw, h: ch, tex: null, dye: null, old: null, gl: null }); colour();
-  }
-
-  /* ---------- How a country looks ---------- */
-  const R = Math.SQRT1_2, DOTS = (x, y, p, r) => { const c = .8776, s = .4794, u = (x * c + y * s) / p, v = (y * c - x * s) / p; return clamp(.5 + r - hypot(u - Math.round(u), v - Math.round(v)) * p, 0, 1); }, BAR = (t, p, w) => clamp(.5 + w / 2 - abs(t - Math.round(t / p) * p), 0, 1), WAVE = (x, y, p, w) => BAR(y + 4 * sin(x / 9), p, w);
-  /* Two inks: pale and dark tones of each, crossed with shapes, so they work in black and white and for any colour vision */
-  const TWO = [[0, 0], [1, 0], [0, 1], [1, 2], [0, 2], [1, 1], [0, 3], [1, 4], [0, 5], [1, 3], [0, 4], [1, 5], [0, 6], [1, 6], [0, 7], [1, 7], [0, 8], [1, 8], [0, 9], [1, 9]];
-  const CUT = [() => 0, (x, y) => BAR((x + y) * R, 26, 11), (x, y) => DOTS(x, y, 25, 7), (x, y) => WAVE(x, y, 24, 9), (x, y) => BAR(x, 22, 9), (x, y) => max(BAR(x, 26, 5), BAR(y, 26, 5)), (x, y) => BAR((x - y) * R, 14, 5), (x, y) => DOTS(x, y, 14, 3.4), (x, y) => BAR(y, 20, 8), (x, y) => max(BAR((x + y) * R, 24, 4), BAR((x - y) * R, 24, 4))];
-  /* Boiled sweets: after the last colour they come round again with milk-white stripes, then spots, then waves */
-  const MILK = [() => 0, (x, y) => BAR((x + y) * R, 30, 11), (x, y) => DOTS(x, y, 27, 7), (x, y) => WAVE(x, y, 26, 9), (x, y) => BAR(x, 24, 8)];
-  const sweet = () => inkset.stains?.length ? [...new Set(inkset.stains)] : null;
-  function colour() {
-    if (!G?.who) return; const { who, d, deep, cw, ch, pad } = G, S = sweet(), dye = new Uint8Array(cw * ch * 4), c = G.sheet ||= document.createElement('canvas'), q = small() ? .8 : 1; c.width = cw; c.height = ch; const x = c.getContext('2d'), im = x.createImageData(cw, ch), P = im.data, clear = CLEAR.map(v => v * 255);
-    const mixed_ = (a, b, t) => a.map((v, j) => (v + (b[j] - v) * t) * 255), paper = rgb(inkset.paper), inks = [rgb(inkset.sky), rgb(inkset.sun)];
-    const looks = groups.map(g => { const n = max(0, g.nth), on = (!pick || pick === g) && g.nth >= 0; if (!on) return { g, on: g.nth < 0 && (!pick || pick === g), a: clear, b: clear, f: null }; if (S) return { g, on, a: rgb(S[n % S.length]).map(v => v * 255), b: null, f: MILK[Math.floor(n / S.length) % MILK.length] };
-      const [i, k] = TWO[n % TWO.length], t = i ? .8 : .56; return { g, on, a: mixed_(paper, inks[i], t), b: mixed_(paper, inks[i], t * .18), f: CUT[k] }; });
-    for (let i = 0, y = 0; y < ch; y++) for (let X = 0; X < cw; X++, i++) { const w = who[i], L = w === NONE ? null : looks[w], T = L ? L.a : clear; const m = L?.f ? L.f(X / q, y / q) : 0; for (let j = 0; j < 3; j++) dye[i * 4 + j] = L?.b ? T[j] + (L.b[j] - T[j]) * m : T[j] + (255 - T[j]) * m * .5; dye[i * 4 + 3] = deep[i];
-      if (L?.on && L.g.nth < 0 && d[i] < -4) { P[i * 4 + 2] = 255 * (L.g.code === SEA ? (small() ? .2 : .34) * WAVE(X, y, small() ? 11 : 14, 1.6) : DOTS(X, y, small() ? 9 : 11, 1.7)); P[i * 4 + 3] = 255; } }
-    x.putImageData(im, 0, 0); G.next = dye;
-  }
-  function paint(p) { if (!G?.sheet) return; const c = p.x; c.save(); c.globalCompositeOperation = 'source-over'; c.drawImage(G.sheet, G.x, G.y, G.w, G.h); c.restore(); }
-
-  /* The page's own glass, cut to any shape and stained in many colours at once */
-  const MELT = NOISE + `uniform sampler2D print, field, dyeA, dyeB; uniform vec4 box; uniform vec3 paper; uniform vec2 light, fsize; uniform float dpr, body, stain, turned, swept;
-vec3 see(vec2 s){ return texture2D(print, clamp(s, vec2(0.), size) / size).rgb; }
-vec4 raw(vec2 c){ vec4 v = texture2D(field, (clamp(c, vec2(0.), fsize - 1.) + .5) / fsize); return vec4((v.r * 65280. + v.g * 255.) / 65535. * 256. - 128., v.ba * 2. - 1., 0.); }
-vec4 F(vec2 q){ vec2 c = q - .5, i = floor(c), f = c - i; return mix(mix(raw(i), raw(i + vec2(1, 0)), f.x), mix(raw(i + vec2(0, 1)), raw(i + 1.), f.x), f.y); }
-void main(){
-  vec2 o = p - box.xy; vec4 fd = F(o); float d = fd.x; if (d > 1.) discard;
-  vec4 ca = texture2D(dyeA, o / fsize), cb = texture2D(dyeB, o / fsize); float bevel = max(cb.a * 63.75, 8.); vec3 dye = mix(ca.rgb, cb.rgb, turned);
-  dye = mix(vec3(.9, .94, .97), dye, smoothstep(0., .14, swept * 1.34 - o.y / fsize.y - .18 * noise(p * .012)));
-  float steep = clamp(length(fd.yz), 0., 1.); vec2 out2 = fd.yz / max(length(fd.yz), .001);
-  float t = clamp(-d / bevel, 0., 1.), e = (1. - t) * smoothstep(.0, .5, steep), s = min(pow(e, 1.6) * pow(max(1. - pow(e, 2.6), .0006), 1./2.6 - 1.), 14.), rise = pow(max(1. - pow(e, 2.6), 0.), 1./2.6);
-  float ti = atan(s), thick = bevel * (.55 + rise); vec3 x;
-  float r1 = thick * tan(ti - asin(sin(ti)/1.42)), r2 = thick * tan(ti - asin(sin(ti)/1.52)), r3 = thick * tan(ti - asin(sin(ti)/1.64));
-  x.r = see(p - out2*r1).r; x.g = see(p - out2*r2).g; x.b = see(p - out2*r3).b;
-  x *= pow(dye, vec3(stain + 1.15*pow(e, 2.2)));
-  float crest = smoothstep(20., 100., -d); x = mix(x, min(paper*1.03, 1.), body * (.35 + .65*crest) * t);          // thick glass is brighter in the middle
-  vec2 away = light - p, l = away / (length(away) + 260.); vec3 n = normalize(vec3(out2 * s, 1.)), L = normalize(vec3(l * 1.1, .8)), L2 = normalize(vec3(-l * 1.1, .55));
-  float grain = noise(p*1.35), shine = pow(max(dot(n, normalize(L + vec3(0,0,1))), 0.), 34.), back = pow(max(dot(n, normalize(L2 + vec3(0,0,1))), 0.), 46.);
-  shine *= smoothstep(.0, .3, e); back *= smoothstep(.0, .3, e);
-  float along = dot(out2, l), rim = smoothstep(2.6, .4, abs(d + 1.5));
-  x += (shine*.62 + back*.3) * (.72 + .56*grain); x = mix(x, vec3(1.), rim * (.22 + .78*pow(abs(along), 1.6)) * (.75 + .4*grain));
-  x *= 1. + (grain - .5)*.07; x = mix(x, vec3(1.), step(.985, noise(p*.55 + 70.)) * .4 * t);
-  gl_FragColor = vec4(x, clamp(.5 - d*dpr, 0., 1.));
-}`;
-  function start(gl) { const mk = (t, s) => { const q = gl.createShader(t); gl.shaderSource(q, s); gl.compileShader(q); return q; }, pr = gl.createProgram(), fs = mk(gl.FRAGMENT_SHADER, MELT); gl.attachShader(pr, mk(gl.VERTEX_SHADER, VERT)); gl.attachShader(pr, fs); gl.bindAttribLocation(pr, 0, 'v'); gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) { if (!gl.isContextLost()) console.error('pools', gl.getShaderInfoLog(fs)); return null; } const u = {}; for (let i = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS); i--;) { const n = gl.getActiveUniform(pr, i).name; u[n] = gl.getUniformLocation(pr, n); } return { pr, u }; }
-  const tex = (gl, u, b, near) => { const t = gl.createTexture(), f = near ? gl.NEAREST : gl.LINEAR; gl.activeTexture(gl.TEXTURE0 + u); gl.bindTexture(gl.TEXTURE_2D, t); for (const [a, v] of [[gl.TEXTURE_MIN_FILTER, f], [gl.TEXTURE_MAG_FILTER, f], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, v); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, G.cw, G.ch, 0, gl.RGBA, gl.UNSIGNED_BYTE, b); return t; };
-  function draw() {
-    const gl = press.gl; if (!(press.P.pools ||= start(gl))) return; if (G.gl !== gl) { G.gl = gl; G.tex = G.dye = G.old = null; }
-    G.tex ||= tex(gl, 3, G.bytes, true); if (G.next || !G.dye) { if (G.old && G.old !== G.dye) gl.deleteTexture(G.old); G.old = G.dye; G.last = G.next || G.last; G.next = null; G.dye = tex(gl, 5, G.last); G.old ||= G.dye; }
-    [G.tex, G.old, G.dye].forEach((t, i) => { gl.activeTexture(gl.TEXTURE3 + i); gl.bindTexture(gl.TEXTURE_2D, t); });
-    const u = press.use('pools', { up: -1, dpr: press.k, paper: rgb(inkset.paper), light: press.light, body: .15, stain: inkset.stains ? inkset.stain ?? .95 : .95, turned: mixed, swept, box: [G.x, G.y, G.w, G.h], fsize: [G.cw, G.ch] }); gl.uniform1i(u.field, 3); gl.uniform1i(u.dyeA, 4); gl.uniform1i(u.dyeB, 5); press.quad(u, G.x, G.y, G.w, G.h); gl.useProgram(press.P.glass.pr);
-  }
-  /* No WebGL: the same drops in flat colour, with a darker edge and a line of light */
-  function plainly(x, k) {
-    const { d, bytes, deep, cw, ch } = G, dye = G.next || G.last, sheet_ = () => { const c = document.createElement('canvas'); c.width = cw; c.height = ch; const y = c.getContext('2d'), im = y.createImageData(cw, ch); return { c, y, im, P: im.data }; }, A = sheet_(), B = sheet_(); let P = A.P;
-    for (let i = 0; i < cw * ch; i++) { if (d[i] > 1) continue; const e = clamp(1 + d[i] / max(6, deep[i] / 6), 0, 1), p = .95 + 1.3 * e * e; for (let j = 0; j < 3; j++) P[i * 4 + j] = 255 * (dye[i * 4 + j] / 255) ** p; P[i * 4 + 3] = 255 * clamp(.5 - d[i], 0, 1); }
-    A.y.putImageData(A.im, 0, 0); x.save(); x.globalCompositeOperation = 'multiply'; x.drawImage(A.c, G.x * k, G.y * k, G.w * k, G.h * k); P = B.P;
-    for (let i = 0; i < cw * ch; i++) { const nx = bytes[i * 4 + 2] / 127.5 - 1, ny = bytes[i * 4 + 3] / 127.5 - 1, f = -(nx * .55 + ny * .83), q = -d[i]; P[i * 4] = P[i * 4 + 1] = P[i * 4 + 2] = 255; P[i * 4 + 3] = q < 0 ? 0 : 200 * clamp((f - .55) * 2.4, 0, 1) * clamp(1 - abs(q - deep[i] / 14 - 2) / 4, 0, 1); }
-    B.y.putImageData(B.im, 0, 0); x.globalCompositeOperation = 'source-over'; x.drawImage(B.c, G.x * k, G.y * k, G.w * k, G.h * k); x.restore(); G.last = dye;
-  }
-  function pane() {
-    if (!stage || !G || !drops.length) return []; if (press.gl && G.tex) for (const t of new Set([G.tex, G.dye, G.old])) press.gl.deleteTexture(t); melt(); mixed = 1; arrive(); return [{ x: G.x, y: G.y, w: G.w, h: G.h, r: 0, bevel: 0, body: 0, zoom: 1, draw, flat: plainly }];
-  }
-  /* The colour runs down through the drops once, the first time they're on screen */
-  let watch = null;
-  function arrive() { if (came || calm.matches) return; swept = 0; watch?.disconnect(); const o = watch = new IntersectionObserver(([e]) => { if (!e.isIntersecting) return; o.disconnect(); came = true; if (!press.gl) { swept = 1; return; } turn(1100, f => { swept = 1 - (1 - f) ** 2; }); }, { threshold: .25 }); o.observe(stage); }
-  return { make, set, glass: pane, forget() { pick = null; }, seen: () => ({ st: G.st, drops: drops.map(d => ({ code: d.code, a: d.a, x: d.x, y: d.y, r: d.r, rows: [...d.say.in, ...(d.say.out?.rows || [])].map(q => q.t).filter(Boolean) })), h: G.h0, w: G.w0, worst: G.worst }) };
-})();
-/* One switch between years, for everything below the first screen. It sits by the first heading there. */
-function switcher() { return null; } // sections don't have their own any more
-function yearSwitch() {
-  const names = Object.keys(years); if (names.length < 2) return null; const s = el('div', 'switch'); s.setAttribute('role', 'group'); s.setAttribute('aria-label', 'Year');
-  for (const y of names) { const b = el('button', 'pill' + (y === year ? ' glass' : ''), y); b.type = 'button'; b.setAttribute('aria-pressed', y === year); b.onclick = () => { if (y !== year) turnTo(y); }; s.append(b); } return s;
+/* Two kinds of page. The usual one has where I am now and this year so far. /2026, or any other year at the end of the address, is that year by itself, with nothing that's
+   only true right now. On a server that can't send /2026 here, ?year=2026 does the same. */
+const LAST = location.pathname.split('/').filter(Boolean).at(-1) || '', asked = /^20\d\d$/.test(ask.get('year')) ? ask.get('year') : /^20\d\d$/.test(LAST) ? LAST : null;
+/* This year, or until it has any data the last one that does */
+const thisYear = () => { const t = today().slice(0, 4), all = Object.keys(years); return years[t] ? t : all.filter(y => y < t).at(-1) || all[0] || null; };
+/* Home is wherever this page is, less any year at the end of the address: / on one site, /now/ on another. With "yearLinks" set to "path" in config.json a year is at
+   /2026 or /now/2026, which the server has to send here; otherwise it's at ?year=2026, which works anywhere. Previews always use that */
+const HERE = location.pathname.replace(/(^|\/)index\.html$/, '$1').replace(/\/20\d\d\/?$/, '/').replace(/\/*$/, '/');
+function addressOf(y) {
+  const u = new URL(HERE, location.origin); if (sample !== null) for (const [k, v] of ask) if (k !== 'year') u.searchParams.set(k, v);
+  if (y && config.yearLinks === 'path' && sample === null) u.pathname += y; else if (y) u.searchParams.set('year', y); return u.href;
 }
-/* This year, except in January, when it has hardly begun and last year says more */
-const firstYear = () => { const t = today(), was = String(t.slice(0, 4) - 1), all = Object.keys(years); return t.slice(5, 7) === '01' && years[was] ? was : years[t.slice(0, 4)] ? t.slice(0, 4) : all.at(-1) || null; };
+/* One plain link each way: to the years that are over, and back to now */
+function otherYears() {
+  const to = (text, y) => { const a = el('a', '', text); a.href = addressOf(y); return a; }, now = thisYear(), links = Object.keys(years).filter(y => y !== year && y < now && years[y].elapsed).map(y => to(y, y)); if (asked) links.push(to('Now'));
+  if (!links.length) return null; const n = el('nav', 'years', ...links); n.setAttribute('aria-label', 'Other years'); return n;
+}
 /* ---------- The flight map: land printed in one ink, and every route over it in another ---------- */
 let land = null; // [[x, y, dx, dy...]] in tenths of a degree, from Natural Earth
 const RAD = Math.PI / 180, turnOf = x => ((x % 360) + 540) % 360 - 180;
@@ -712,7 +476,7 @@ function frame({ ways }, b, pad, narrow) {
 function theMap() {
   const Y = years[year]; if (!Y || !shows('flights') || !Array.isArray(Y.flights?.routes) || !Object.values(years).some(y => list(y.flights?.routes).length)) return null;
   const F = Y.flights, R = readRoutes(F), done = Y.elapsed >= Y.total, n = num(F.count) ?? R.ways.reduce((s, w) => s + w.n, 0), e = el('section', 'map'), m = el('div', 'chartmap'), tags = [];
-  e.append(el('div', 'top', el('h2', '', n ? `Where I flew in ${year}` : `No flights in ${year}${done ? '' : ' yet'}`)), m);
+  e.append(el('div', 'top', el('h2', '', n ? 'Where I flew' : done ? 'No flights' : 'No flights yet')), m);
   if (R.ways.length) { const ul = el('ul', 'sr'); for (const w of [...R.ways].reverse()) { const c = q => R.ports.find(p => p.code === q).city; ul.append(el('li', '', `${c(w.a)} and ${c(w.b)}, ${many(w.n, 'flight')}`)); } m.append(ul); }
   for (const p of R.ports) { const t = el('span', 'tag', p.code); t.setAttribute('aria-hidden', 'true'); tags.push(t); m.append(t); }
   if (!R.ways.length) e.classList.add('empty');
@@ -789,16 +553,21 @@ function fitPlace() {
   n.textContent = ''; best.rows.forEach((r, i) => n.append(i ? ' ' : '', el('span', '', r))); const s = best.s; n.style.fontSize = s + 'px';
   const mid = c ? best.floor - best.tall * s : Math.max(top + gapTop, (top + best.floor - best.tall * s) / 2); [...n.children].forEach((e, i) => { const up = x.measureText('x').fontBoundingBoxAscent / 100, dn = x.measureText('x').fontBoundingBoxDescent / 100; e.style.top = Math.max(top + gapTop, mid) + (best.q[0].up + i * best.lead - up) * s + 'px'; e.style.left = parseFloat(cs.paddingLeft) + best.q[i].left * s + 'px'; e.style.lineHeight = up + dn; });
 }
-/* Cells are square, and measured here so that every edge lines up */
-function measure() { for (const g of page.querySelectorAll('.grid')) { const c = columnsNow(), gap = parseFloat(getComputedStyle(g).columnGap) || 0, w = g.parentElement.clientWidth - 2 * parseFloat(getComputedStyle(g.parentElement).paddingLeft); g.style.setProperty('--cell', Math.floor((w - (c - 1) * gap) / c * 64) / 64 + 'px'); const cell = (w - (c - 1) * gap) / c; root.classList.toggle('tight', cell < 170); root.classList.toggle('tiny', cell < 150); } }
+/* Cells are square, and measured here so that every edge lines up. On a wide screen a short window makes them a little less tall, so that all of them still fit in it */
+function measure() {
+  for (const g of page.querySelectorAll('.grid')) {
+    const c = parseFloat(g.style.getPropertyValue('--c')) || columnsNow(), rows = rowsOf(c), gap = parseFloat(getComputedStyle(g).columnGap) || 0, w = g.parentElement.clientWidth - 2 * parseFloat(getComputedStyle(g.parentElement).paddingLeft), cell = Math.floor((w - (c - 1) * gap) / c * 64) / 64, head = g.previousElementSibling;
+    const tall = rows > 99 || solo ? cell : Math.max(cell * .8, Math.min(cell, Math.floor((innerHeight - 30 - (head ? g.offsetTop - head.offsetTop : 0) - (rows - 1) * gap) / rows))); g.style.setProperty('--cell', cell + 'px'); g.style.setProperty('--row', tall + 'px');
+    root.classList.toggle('roomy', tall > 230); root.classList.toggle('tight', tall < 176); root.classList.toggle('tiny', tall < 148);
+  }
+}
 /* Each piece of glass takes the colour used least so far, and never one that a neighbour has */
 function dye(all) {
   const S = inkset.stains, used = S.map(() => 0); let k = 0; all.forEach(g => { const near = all.filter(o => o !== g && o.tint && o.x < g.x + g.w + 40 && o.x + o.w > g.x - 40 && o.y < g.y + g.h + 40 && o.y + o.h > g.y - 40).map(o => o.tint), free = S.map((c, i) => [near.includes(c) ? 1 : 0, S.indexOf(c) === i ? used[i] : 99, (i - k + S.length) % S.length, i]).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]), want = g.el?.stain, i = Number.isInteger(want) && !near.includes(S[want % S.length]) ? want % S.length : free[0][3]; g.tint = S[i]; used[i]++; k = i + 1; });
 }
 const pane = (e, more = {}) => { const b = boxOf(e), m = Math.min(b.w, b.h); return { el: e, ...b, r: W < 620 ? Math.min(26, m / 2) : Math.min(44, m / 2), bevel: Math.min(W < 620 ? 24 : 40, m * .3), body: .5, zoom: .95, ...more }; };
 function layout() {
-  W = root.clientWidth; measure(); for (const e of page.querySelectorAll('.big')) { e.style.fontSize = ''; const k = e.parentElement.clientWidth - 2 * parseFloat(getComputedStyle(e.parentElement).paddingLeft); if (!e.closest('.pic') && e.scrollWidth > k + 1) e.style.fontSize = parseFloat(getComputedStyle(e).fontSize) * k / e.scrollWidth + 'px'; } YEAR.set(); fitPlace(); for (const e of live) e.set(); pin(); H = Math.ceil(page.offsetHeight); glass = [...page.querySelectorAll('.glass')].map(e => pane(e, e.matches('.pill') ? { body: .2, tint: inkset.pill } : e.matches('.tile') ? { body: .34, zoom: 1, r: tileR(), bevel: root.classList.contains('tight') ? 11 : W < 620 ? 14 : 18 } : {})).map(g => g.el.shape ? joined(g.el, g) : g); for (const e of live) glass.push(...e.glass()); if (inkset.stains) dye(glass.filter(g => !g.lens && !g.draw && !g.el?.matches('.pill'))); if (inkset.body != null) for (const g of glass) if (!g.lens) g.body = inkset.body;
-  glass.push(...YEAR.glass());
+  W = root.clientWidth; measure(); for (const e of page.querySelectorAll('.cube .big,.tile .value')) { e.style.fontSize = ''; const k = e.parentElement.clientWidth - 2 * parseFloat(getComputedStyle(e.parentElement).paddingLeft); if (e.scrollWidth > k + 1) e.style.fontSize = parseFloat(getComputedStyle(e).fontSize) * k / e.scrollWidth + 'px'; } fitPlace(); for (const e of live) e.set(); pin(); H = Math.ceil(page.offsetHeight); glass = [...page.querySelectorAll('.glass')].map(e => pane(e, e.matches('.tile') ? { body: .34, zoom: 1, r: tileR(), bevel: root.classList.contains('tight') ? 11 : W < 620 ? 14 : 18 } : {})).map(g => g.el.shape ? joined(g.el, g) : g); for (const e of live) glass.push(...e.glass()); if (inkset.stains) dye(glass.filter(g => !g.lens && !g.draw)); if (inkset.body != null) for (const g of glass) if (!g.lens) g.body = inkset.body;
 }
 const ALL = () => ({ x: 0, y: 0, w: W, h: H });
 function ink() {
@@ -813,11 +582,6 @@ function again(els, slow) {
   const [a, b] = draw(r); press.patch(0, a, r); press.patch(1, b, r); cancelAnimationFrame(drying); const step = f => { press.print(r, f); press.show(r, glass); }; if (!slow || calm.matches) return step(1);
   let t0 = 0; const go = t => { t0 ||= t; const f = Math.min(1, (t - t0) / 500); step(f); if (f < 1) drying = requestAnimationFrame(go); }; drying = requestAnimationFrame(go);
 }
-function turnTo(y) {
-  const top = () => $('.switch').getBoundingClientRect().top, was = top(); year = y; YEAR.forget(); remake(); scrollBy({ top: top() - was, behavior: 'instant' }); lastY = scrollY;
-  const from = Math.max(scrollY, boxOf($('.switch')).y); again([{ x: 0, y: from, w: W, h: Math.max(1, Math.min(H, scrollY + innerHeight) - from) }], true); $('.pill[aria-pressed=true]')?.focus({ preventScroll: true });
-}
-
 /* Light drifts part of the way towards the pointer, or with the scroll, then settles and stops drawing */
 const aim = { x: 0, y: 0 }, lit = { x: 0, y: 0 }; let shining = 0, then = 0, mouse = null;
 function shine(t) {
@@ -844,9 +608,9 @@ function remake() {
   paints = []; live = []; page.textContent = ''; W = root.clientWidth; shape = columnsNow(); $('#widget-css')?.remove();
   const css = [...new Set(everyWidget(context()).map(s => s.css).filter(Boolean))].join('\n'); if (css) { const s = el('style', '', css); s.id = 'widget-css'; document.head.append(s); }
   if (solo) { alone(); foot(data); layout(); ink(); clipped(); return; }
-  const flown = theMap(), { above, below } = grids(!!flown), all = [ask.has('pools') ? YEAR.make() : null, above, flown, below].filter(Boolean); page.append(first(data), ...all);
-  if (all.length) { let row = all[0].querySelector('.top'); if (!row) all[0].prepend(row = el('div', 'top', el('span'))); const s = yearSwitch(); if (s) row.append(s); }
-  if (below) { below.classList.add('rest'); if (inkset.low?.[2]) paints.unshift(p => { const b = boxOf(below), [k, , t] = inkset.low; p.disc(INKS[k], W < 620 ? W * .9 : W * .5, b.y + b.h * .5, W < 620 ? W * .5 : W * .27, t); }); }
+  root.classList.toggle('one', !!asked); if (!asked) page.append(first(data)); else if (data.failed) page.append(el('p', 'plain', "The latest isn't loading. Try again in a bit."));
+  if (year) { const all = theGrid(), flown = num(years[year].flights?.count) ? theMap() : null; if (all) page.append(all); if (flown) page.append(flown);
+    if (all && inkset.low?.[2]) paints.unshift(p => { const b = boxOf(all), [k, , t] = inkset.low; p.disc(INKS[k], W < 620 ? W * .9 : W * .5, b.y + b.h * .5, W < 620 ? W * .5 : W * .27, t); }); }
   foot(data); layout(); ink();
 }
 let shape = 0; // how many columns the page was last made for
@@ -856,21 +620,20 @@ async function read() {
   try { const d = await json(SOURCE); if (!d || typeof d !== 'object') throw 0; data = d; } catch { if (!data.updatedAt) data = { failed: true }; }
   if (zoneOK(data.location?.timezone)) zone = data.location.timezone;
   years = readYears(data.years); for (const y of Object.keys(years)) if (+y < config.firstYear) delete years[y];
-  if (!years[year]) year = years[ask.get('year')] ? ask.get('year') : firstYear();
-  const sum = new Map(); for (const y of Object.values(years)) for (const c of y.countries) sum.set(c.code, (sum.get(c.code) || 0) + c.days); faceOf = new Map([...sum].sort((a, b) => b[1] - a[1]).map(([c], i) => [c, i]));
+  year = asked && years[asked]?.elapsed ? asked : asked && !data.failed && !solo ? null : thisYear();
 }
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); press.gl = null; cancelAnimationFrame(shining); shining = 0; }); canvas.addEventListener('webglcontextrestored', () => ink());
 async function start() {
   try { const c = await json(HOME + 'config.json'), hex = o => o && ['ink', 'sky', 'sun', 'land', 'glass', 'paper'].every(k => /^#[0-9a-f]{6}$/i.test(o[k])); if (!list(c.palettes).every(hex) || !list(c.palettes).length) delete c.palettes; Object.assign(config, c); } catch {}
   inkset = config.palettes[(+ask.get('palette') || +config.palette || 1) - 1] || config.palettes[0]; for (const k of ['ink', 'sky', 'sun', 'land', 'glass', 'paper']) root.style.setProperty('--' + k, inkset[k]); root.style.setProperty('--foot', `var(--${inkset.foot?.[0] || 'land'})`); $('meta[name=theme-color]').content = inkset.paper;
   if (config.title) document.title = config.title; if (config.description) $('meta[name=description]').content = config.description;
-  root.classList.toggle('cleanwords', wordsClean()); grain(); await Promise.all([read(), ...['500 40px Sentient', '600 16px "Familjen Grotesk"'].map(f => document.fonts.load(f).catch(() => {}))]); W = root.clientWidth; [aim.x, aim.y] = resting(); remake(); await document.fonts.ready; document.fonts.addEventListener('loadingdone', () => { layout(); ink(); });
+  root.classList.toggle('cleanwords', wordsClean()); grain(); await Promise.all([read(), ...['500 40px Sentient', '600 16px "Familjen Grotesk"'].map(f => document.fonts.load(f).catch(() => {}))]); W = root.clientWidth; if (asked && !year && !data.failed) return location.replace(addressOf()); if (asked && year) document.title = `Here's my ${year} in data`; [aim.x, aim.y] = resting(); remake(); await document.fonts.ready; document.fonts.addEventListener('loadingdone', () => { layout(); ink(); });
   let w = root.clientWidth, h = innerHeight, wait = 0; addEventListener('resize', () => { pin(); clearTimeout(wait); wait = setTimeout(() => { if (root.clientWidth === w && Math.abs(innerHeight - h) < 140) return; w = root.clientWidth; h = innerHeight; if (columnsNow() !== shape) return remake(); layout(); ink(); }, 120); });
   setInterval(() => { if (document.hidden || data.sample) return; const s = $('.say'); if (!s) return; const f = flying(), set = (e, t) => { if (e && e.textContent !== t) { e.textContent = t; return true; } };
     if (started !== !!f) { started = !!f; return remake(); }
     if (!f) { if (set(s, s.textContent.replace(/\d\d:\d\d/, clock()))) again([s]); return; }
-    const c = $('.left'), [a, , b] = c.children; if (set(a, span(f.left)) | set(b, `${span(f.gone)} flown`)) again([c]); }, 3e4); let started = !!flying();
-  setInterval(async () => { if (document.hidden || data.sample) return; const was = JSON.stringify(data); await read(); if (JSON.stringify(data) !== was) remake(); }, 6e5);
+    const c = $('.left'), [, a, b] = c.children; if (set(a, span(f.left)) | set(b, `${span(f.gone)} flown`)) again([c]); }, 3e4); let started = !!flying();
+  setInterval(async () => { if (document.hidden || data.sample) return; const was = JSON.stringify(data); await read(); if (asked && !year) return; if (JSON.stringify(data) !== was) remake(); }, 6e5);
 }
 /* Each widget file adds itself to a list, so one that fails to load or run never takes the page with it */
 const join = f => { try { f(now); } catch (e) { console.error('A widget file stopped:', e); } };

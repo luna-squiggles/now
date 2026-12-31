@@ -2,37 +2,32 @@
 
    Each picture is made of the thing it counts:
      meetings    a table from above. A seat for each month, as wide as its meetings were many, and its hours laid on the table in front of it
-     code        a tree. A branch for each month and a leaf for each day, as big as the day was busy. In January it's a shoot
+     code        GitHub's own grid of days
      dictated    a mouth, and the words coming out of it
      published   a page of newspaper. Each month's writing is an article, with an initial at its head
      claude      a prompt: an arrow for so many messages, and the cursor waiting for the next one
      tabs        the tab in front, and the rest in rows behind it */
 (window.NOW ||= []).push(now => {
-  const { el, num, list, n0, n1, figure, boxOf, LAND, SKY, SUN } = now, TAU = Math.PI * 2;
+  const { el, num, list, n0, n1, stat, boxOf, LAND, SKY, SUN } = now, TAU = Math.PI * 2;
   const NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const months = v => { const m = list(v).slice(0, 12).map(num); while (m.length < 12) m.push(null); return m; };
   const chance = i => { const v = Math.sin(i * 127.1 + 11.7) * 43758.5453; return v - Math.floor(v); }; // the same every time
   const art = say => { const e = el('div', 'art'); e.setAttribute('role', 'img'); e.setAttribute('aria-label', say); return e; };
   const byMonth = (m, unit) => m.map((v, i) => v === null ? '' : `${NAMES[i]} ${unit(v)}`).filter(Boolean).join(', ');
   const step = (n, most) => { for (let k = 1; k < 1e15; k *= 10) for (const s of [1, 2, 5]) if (n / (s * k) <= Math.max(1, most)) return s * k; return n || 1; }; // the smallest round number that divides n into few enough
-  const late = (a, most, f = n0) => a.length ? el('div', 'late', ...a.slice(0, most).map(([v, l]) => figure(f(v), l, 'next'))) : null;
-  /* For a year that's over, the fullest month in place of this week. Nothing if there's only one month to choose from */
-  const recent = (c, T, b, most) => { const fresh = c.lately(b, T.total), m = months(T.months), some = m.filter(v => v !== null), top = Math.max(...some); return late(fresh.length ? fresh : some.length > 1 && top > 0 ? [[top, `in ${NAMES[m.indexOf(top)]}, the most`]] : [], most); };
   const redder = () => { const at = k => { const h = parseInt(String(now.inks[k]).slice(1), 16); return (h >> 16) - Math.max(h >> 8 & 255, h & 255); }; return at('sun') > at('sky') ? SUN : SKY; };
   /* Two cells wide: words on the left, the picture on the right. Otherwise the picture takes the room under the words */
-  const css = id => `.w-${id} .art{flex:1;min-height:0;min-width:0}.w-${id} .late{display:flex;gap:24px}
-.w-${id}[data-size="2x1"]{display:grid;grid-template:1fr auto/minmax(0,1fr) minmax(0,1.12fr);gap:0 14px}.w-${id}[data-size="2x1"] .art{grid-area:1/2/3/3}.w-${id}[data-size="2x1"] .late{grid-area:2/1}`;
+  const css = id => `.w-${id} .art{flex:1;min-height:0;min-width:0}.w-${id}[data-size="2x1"]{flex-direction:row}.w-${id}[data-size="2x1"] .art{flex:0 0 54%;margin-left:auto}`;
 
   /* ---------- Meetings ---------- */
   now.widget({
-    id: 'meetings', shows: 'meetings', sizes: ['2x1', '1x2', '1x1'], stain: 4,
-    read: c => num(c.totals.meetings?.total) === null ? null : c.totals.meetings,
+    id: 'meetings', shows: 'meetings', sizes: { any: ['2x1', '1x1'], 2: ['1x1', '2x1'] }, stain: 4,
+    read: c => !num(c.totals.meetings?.total) ? null : c.totals.meetings,
     draw(T, c) {
       const m = months(T.months), h = months(T.hoursByMonth), hours = num(T.hours);
       const a = art(`Meetings each month: ${byMonth(m, n0) || 'not known'}.${h.some(v => v !== null) ? ` Hours: ${byMonth(h, n1)}.` : ''}`);
       c.paint((p, q) => {
-        if (c.size === '1x1') return; // the two numbers fill one cell between them
-        const b = boxOf(a), R = Math.min(b.w, b.h) / 2, x = c.w > 1 ? b.x + b.w - R : b.x + b.w / 2, y = b.y + b.h / 2;
+        const b = boxOf(a); if (b.h < 34) return; const R = Math.min(b.w, b.h) / 2, x = c.w > 1 ? b.x + b.w - R : b.x + b.w / 2, y = b.y + b.h / 2;
         const deep = R * .2, table = R - deep - R * .06, i = now.mark, most = Math.max(1, ...m), mostH = Math.max(.1, ...h), turn = TAU / 12, g = p.ink(i, 1);
         const slab = (r, w, tall, round) => { g.beginPath(); g.roundRect(r, -w / 2, tall, w, Math.min(round, w / 2, tall / 2)); g.fill(); };
         p.disc(i, x, y, table, .34);
@@ -41,46 +36,39 @@
           slab(R - deep, seat, m[k] ? deep : deep * .3, deep * .45); if (h[k]) { const long = table * .72 * h[k] / mostH; slab(table - long, table * turn * .5, long, 3); } g.restore();
         }
       });
-      return [figure(n0(T.total), `${T.total === 1 ? 'meeting' : 'meetings'} ${c.when(T)}`), a, hours === null ? null : figure(hours < 100 ? n1(hours) : n0(hours), `${hours === 1 ? 'hour' : 'hours'} in ${T.total === 1 ? 'it' : 'them'}`)];
+      return [stat('Meetings', n0(T.total), hours ? `${hours < 100 ? n1(hours) : n0(hours)} ${hours === 1 ? 'hour' : 'hours'}` : null), a];
     },
-    css: css('meetings') + `.w-meetings[data-size="1x1"] .art{display:none}`,
+    css: css('meetings'),
   });
 
-  /* ---------- GitHub ---------- */
+  /* ---------- GitHub: its own picture of the year. A week to a column from Sunday down, and five strengths ---------- */
   now.widget({
-    id: 'code', shows: 'code', sizes: ['2x2', '2x1', '1x1'], stain: 1,
-    read: c => num(c.totals.code?.total) === null ? null : c.totals.code,
+    id: 'code', shows: 'code', sizes: ['3x1', '2x1'], stain: 1,
+    read: c => !num(c.totals.code?.total) ? null : c.totals.code,
     draw(T, c) {
       const m = months(T.months), days = (Array.isArray(T.days) ? T.days : []).slice(0, 366).map(num), a = art(`Contributions each month: ${byMonth(m, n0) || 'not known'}`);
-      c.paint((p, q) => {
-        const b = boxOf(a), i = now.mark, big = c.h > 1, out = m.map((v, k) => k).filter(k => m[k] !== null), n = out.length; if (!n) return;
-        const young = n < 4 ? 2.1 - n * .3 : 1, leaf = (big ? q.w * .058 : c.w > 1 ? 14 : 11) * young, R = big ? q.w * .39 : Math.min((c.w > 1 ? b.w : q.w - 24) / 2 - leaf * .6, (q.y + q.h - b.y) * .74), x = big ? q.x + q.w * .53 : c.w > 1 ? b.x + b.w - R - leaf * .6 : q.x + q.w / 2, y = big ? q.y + q.h * .69 : b.y + R + leaf * .5, foot = q.y + q.h + 4;
-        const span = Math.min(big ? 3.5 : 3.1, (n - 1) * .33), most = Math.max(1, ...days), trunk = Math.max(2, R * .028 * Math.sqrt(n)), g = p.ink(i, 1); g.lineCap = 'round';
-        g.beginPath(); g.moveTo(x - trunk * .9, foot); g.quadraticCurveTo(x - trunk * .4, y + R * .2, x - trunk * .3, y); g.lineTo(x + trunk * .3, y); g.quadraticCurveTo(x + trunk * .4, y + R * .2, x + trunk * .9, foot); g.fill();
-        out.forEach((k, j) => {
-          const t = n > 1 ? -span / 2 + span * j / (n - 1) : 0, ex = x + Math.sin(t) * R, ey = y - Math.cos(t) * R, cx = x + Math.sin(t * .45) * R * .42, cy = y - Math.cos(t * .45) * R * .42;
-          const at = s => [(1 - s) ** 2 * x + 2 * s * (1 - s) * cx + s * s * ex, (1 - s) ** 2 * y + 2 * s * (1 - s) * cy + s * s * ey], dir = s => Math.atan2((1 - s) * (cy - y) + s * (ey - cy), (1 - s) * (cx - x) + s * (ex - cx));
-          g.lineWidth = (big ? 2.2 : 1.3) * young; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(cx, cy, ex, ey); g.stroke();
-          const put = (s, size, side) => { const [u, v] = at(s); g.save(); g.translate(u, v); g.rotate(dir(s) + side * .8); g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(size * .45, -size * .42, size, 0); g.quadraticCurveTo(size * .45, size * .42, 0, 0); g.fill(); g.restore(); };
-          const start = (Date.UTC(+c.year, k, 1) - Date.UTC(+c.year, 0, 1)) / 864e5, len = Math.max(2, Math.min(new Date(Date.UTC(+c.year, k + 1, 0)).getUTCDate(), days.length - start)), low = n < 4 ? 0 : .3;
-          if (days.length) for (let d = 0; d < len; d++) { const v = days[start + d]; if (v) put(low + (1 - low) * d / (len - 1), leaf * (.32 + .68 * Math.sqrt(v / most)), d % 2 ? 1 : -1); }
-          else if (m[k]) put(.9, leaf * 2 * Math.sqrt(m[k] / Math.max(1, ...m)), 0); // an older year has no days, so a leaf for each month
-        });
+      c.paint(p => {
+        const b = boxOf(a), start = new Date(Date.UTC(+c.year, 0, 1)), lead = start.getUTCDay(), all = Math.round((Date.UTC(+c.year + 1, 0, 1) - start) / 864e5), cols = Math.ceil((lead + all) / 7), most = Math.max(1, ...days);
+        const pitch = Math.min(b.w / cols, b.h / 7), s = pitch * (pitch > 7 ? .8 : .84), x = b.x + (b.w - pitch * cols + pitch - s) / 2, y = b.y + b.h - pitch * 7 + (pitch - s); if (!days.length || pitch < 2) return;
+        for (let d = 0; d < all; d++) {
+          const u = x + Math.floor((d + lead) / 7) * pitch, v = y + (d + lead) % 7 * pitch, n = days[d] || 0, k = n ? Math.min(4, 1 + Math.floor(4 * n / most - 1e-9)) : 0;
+          const z = s * [.36, .6, .74, .88, 1][k]; p.box(now.mark, u + (s - z) / 2, v + (s - z) / 2, z, z, z * .24, 1);
+        }
       });
-      return [figure(n0(T.total), `${T.total === 1 ? 'GitHub contribution' : 'GitHub contributions'} ${c.when(T)}`), a, c.size === '1x1' ? null : recent(c, T, c.data.code, c.h > 1 ? 2 : 1)];
+      return [stat('GitHub contributions', n0(T.total)), a];
     },
-    css: css('code') + `.w-code[data-size="2x2"] .late{flex-direction:column;gap:12px}`,
+    css: `.w-code .art{flex:1;min-height:0;min-width:0}`,
   });
 
   /* ---------- Words dictated ---------- */
   now.widget({
-    id: 'dictated', shows: 'dictated', sizes: ['2x1', '1x2', '1x1'], stain: 0,
-    read: c => num(c.totals.dictated?.total) === null ? null : c.totals.dictated,
+    id: 'dictated', shows: 'dictated', sizes: ['1x1', '2x1'], stain: 0,
+    read: c => !num(c.totals.dictated?.total) ? null : c.totals.dictated,
     draw(T, c) {
-      const a = art('A mouth, talking'), f = figure(n0(T.total), `${T.total === 1 ? 'word' : 'words'} dictated ${c.when(T)}`), l = c.size === '1x1' ? null : late(c.lately(c.data.dictated?.words, T.total), 1);
+      const a = art('A mouth, talking'), f = stat('Words dictated', n0(T.total));
       c.paint((p, q) => {
         const b = boxOf(a), w = c.w > 1 ? q.h * .56 : q.w * (c.h > 1 ? .62 : .44), h = w * .66, x = c.w > 1 ? q.x + q.w - 20 - w * .72 : c.h > 1 ? q.x + q.w / 2 : q.x + q.w - 18 - w / 2, y = c.w > 1 ? q.y + q.h * .5 : c.h > 1 ? b.y + b.h * .52 : q.y + q.h - 16 - h / 2;
-        const keep = [f, l].filter(Boolean).flatMap(e => [...e.querySelectorAll('span')]).map(e => { const r = document.createRange(); r.selectNodeContents(e); return boxOf(r); });
+        const keep = [...f.querySelectorAll('.label,.big')].map(e => { const r = document.createRange(); r.selectNodeContents(e); return boxOf(r); });
         const lip = redder(), slots = [], gap = c.phone || c.size === '1x1' ? 8 : 10; let seed = 0;
         /* Rings of words round the mouth, wherever there's room. Each dash stands for a round number of them */
         for (let k = 0; k < 60; k++) {
@@ -98,15 +86,15 @@
         p.bare(X(-.5), Y(-.9), w * .5, h * .36, h * .07);
         const tongue = () => { z.beginPath(); z.ellipse(X(0), Y(.72), w * .24, h * .23, 0, 0, 7); z.fill(); }; z.globalCompositeOperation = 'source-over'; z.fillStyle = '#000'; tongue(); p.ink(lip, 1); tongue(); z.restore();
       });
-      return [f, a, l];
+      return [f, a];
     },
     css: css('dictated'),
   });
 
   /* ---------- Words published ---------- */
   now.widget({
-    id: 'published', shows: 'writing', sizes: ['1x2', '2x1', '1x1'], stain: 5,
-    read: c => num(c.totals.writing?.total) === null ? null : c.totals.writing,
+    id: 'published', shows: 'writing', sizes: ['1x1', '2x1'], stain: 5,
+    read: c => !num(c.totals.writing?.total) ? null : c.totals.writing,
     draw(T, c) {
       const m = months(T.months), posts = num(T.posts), a = art(`Words published each month: ${byMonth(m, n0) || 'not known'}`);
       c.paint(p => {
@@ -118,15 +106,15 @@
         const put = (k, from, to, tall = thick) => { const col = Math.floor(k / rows); if (col < cols) g.fillRect(b.x + col * (w + gutter) + from * w, top + k % rows * pitch, w * (to - from), tall); };
         all.out.forEach(({ from, n }, j) => { const cap = n > 3; if (cap) put(from, 0, s / w, s); for (let k = 0; k < n; k++) put(from + k, cap && k < 3 ? (s + 5) / w : 0, k === n - 1 ? .35 + .4 * chance(j + 5) : 1); });
       });
-      return [figure(n0(T.total), `${T.total === 1 ? 'word' : 'words'} published ${c.when(T)}`), a, posts && c.size !== '1x1' ? el('div', 'late', figure(n0(posts), posts === 1 ? 'post' : 'posts', 'next')) : null];
+      return [stat('Words published', n0(T.total), posts && c.w > 1 ? `${n0(posts)} ${posts === 1 ? 'post' : 'posts'}` : null), a];
     },
-    css: css('published') + `.w-published:not([data-size="2x1"]){gap:14px}`,
+    css: css('published'),
   });
 
   /* ---------- Claude Code ---------- */
   now.widget({
-    id: 'claude', shows: 'claude', sizes: ['2x1', '1x1'], stain: 3,
-    read: c => num(c.totals.claude?.total) === null ? null : c.totals.claude,
+    id: 'claude', shows: 'claude', sizes: ['1x1', '2x1'], stain: 3,
+    read: c => !num(c.totals.claude?.total) ? null : c.totals.claude,
     draw(T, c) {
       const a = art('A prompt, waiting for the next message');
       c.paint(p => {
@@ -134,15 +122,15 @@
         for (let k = 0; k < n; k++) { const x = end - tip - (n - k) * pitch; g.beginPath(); g.moveTo(x, y); g.lineTo(x + t, y); g.lineTo(x + t + tip, y + h / 2); g.lineTo(x + t, y + h); g.lineTo(x, y + h); g.lineTo(x + tip, y + h / 2); g.fill(); }
         g.fillRect(end, y, cur, h);
       });
-      return [figure(n0(T.total), `${T.total === 1 ? 'message' : 'messages'} to Claude Code ${c.when(T)}`), a, c.size === '1x1' ? null : recent(c, T, c.data.claude?.messages, 1)];
+      return [stat('Messages to Claude', n0(T.total)), a];
     },
     css: css('claude'),
   });
 
   /* ---------- Tabs. Only ever a number right now, whichever year is picked ---------- */
   now.widget({
-    id: 'tabs', shows: 'tabs', sizes: ['2x1', '1x2', '1x1'], stain: 2,
-    read: c => num(c.data.tabs?.open) === null ? null : c.data.tabs,
+    id: 'tabs', shows: 'tabs', sizes: ['1x1', '2x1'], stain: 2,
+    read: c => !c.live || !num(c.data.tabs?.open) ? null : c.data.tabs,
     draw(T, c) {
       const n = Math.max(0, Math.round(T.open)), a = art(`${n0(n)} browser ${n === 1 ? 'tab' : 'tabs'}`);
       c.paint(p => {
@@ -159,9 +147,9 @@
         const cols = Math.floor((b.w + gap) / (w + gap)), h = Math.max(13, w * .42); w = (b.w + gap) / cols - gap;
         for (let k = 0; k < all; k++) tab(b.x + k % cols * (w + gap), base - Math.floor(k / cols) * (h + gap), w, h);
       });
-      return [figure(n0(n), `${n === 1 ? 'tab' : 'tabs'} open ${now.old(now.dayOf(T.updatedAt)) ? `on ${now.niceDay(T.updatedAt)}` : 'right now'}`), a];
+      return [stat('Tabs open', n0(n)), a];
     },
-    css: '.w-tabs .art{flex:1;min-height:0;min-width:0}',
+    css: css('tabs'),
     cases: { one: { open: 1, updatedAt: now.today() }, some: { open: 90, updatedAt: now.today() }, most: { open: 640, updatedAt: now.today() } },
   });
 });

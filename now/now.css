@@ -37,27 +37,18 @@ section{padding-inline:var(--edge)}
 .now{grid-column:4}
 /* Two rows shared by all the cubes, so their numbers stand on one line */
 .cubes{grid-column:1/-1;align-self:end;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:var(--gap)}
-.cubes{grid-template-rows:1fr auto;height:var(--tall);--tall:min(40svh,(100vw - 2*var(--edge) - 3*var(--gap))/4*1.1)}
-.cube{padding:var(--pad);display:grid;grid-row:span 2;grid-template-rows:subgrid;row-gap:6px;border-radius:var(--round)}.cube .big{align-self:last baseline}
-.head{align-self:last baseline}.song .big{margin-top:6px;font-size:30px;line-height:1.1;white-space:normal;text-wrap:balance;overflow-wrap:anywhere}.long .big{font-size:22px}
+.cubes{grid-template-rows:1fr auto auto;height:var(--tall);--tall:min(40svh,(100vw - 2*var(--edge) - 3*var(--gap))/4*1.1)}
+.cube{padding:var(--pad);display:grid;grid-row:span 3;grid-template-rows:subgrid;row-gap:4px;border-radius:var(--round)}.cube .big{align-self:last baseline;font-variant-numeric:lining-nums}.cube .label{align-self:end}.cube .unit{font-size:.44em}
+.song .big{font-size:30px;line-height:1.1;white-space:normal;text-wrap:balance;overflow-wrap:anywhere}.long .big{font-size:22px}
 
-.year{padding-top:110px}
 .top{display:flex;justify-content:space-between;align-items:center;gap:var(--gap)}
-.switch{display:flex;gap:8px}.pill{font:500 22px/48px var(--serif);padding:0 20px;border-radius:24px}
-/* The year */
-.year{padding-bottom:24px;display:flex;flex-direction:column}
-.pools{position:relative;flex:none;margin:auto 0;touch-action:manipulation}
-.pool{position:absolute;display:block;padding:0;pointer-events:none;border-radius:40px}.pool:focus-visible{outline:3px solid var(--ink);outline-offset:6px}
-.pool span{position:absolute;white-space:nowrap;line-height:1;transform:translate(-50%,-50%);pointer-events:none;font:600 17px/1 "Familjen Grotesk",sans-serif}
-.pool .n{font-family:var(--serif);font-weight:500}.pool .b{font:500 30px/1 var(--serif)}
-.flat #page .pool{-webkit-mask:none!important;mask:none!important}.flat .pool span{-webkit-mask:var(--grain);mask:var(--grain)}
-@media(max-width:619px){.pool span{font-size:16px}}
+.years{display:flex;gap:4px 22px;font:500 22px/44px var(--serif)}.years a{padding:0 2px}
 .map{padding-top:110px}.map .top{position:relative}.chartmap{position:relative;height:min(46vw,680px);margin:0 calc(-1*var(--edge))}.map.empty .chartmap{height:min(36vw,460px)}.tag{position:absolute;left:0;top:0;font-size:17px;line-height:20px}
-/* The widgets. Every one is a whole number of square cells. now.js measures the cell and says who goes where. */
-.numbers{--snug:14px;padding-top:110px}.map+.numbers{padding-top:36px}.numbers .top{margin-bottom:26px}.numbers+.map{padding-top:90px}
-.grid{display:grid;grid-template-columns:repeat(var(--c),var(--cell));grid-auto-rows:var(--cell);gap:var(--snug)}
-.tile{position:relative;min-width:0;min-height:0;border-radius:26px;padding:20px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;font-size:15px;line-height:1.25}
-.tile .big{font-size:46px;font-variant-numeric:lining-nums}.tile .next{font-size:26px;line-height:1.1}.figure{display:flex;flex-direction:column;gap:3px;min-width:0;text-wrap:balance}
+/* The widgets. Every one is a whole number of cells. now.js measures the cell and says who goes where. */
+.numbers{--snug:12px;padding-top:90px}.one .numbers{padding-top:20px}.numbers .top{margin-bottom:12px;min-height:44px}.numbers+.map{padding-top:84px}
+.grid{display:grid;grid-template-columns:repeat(var(--c),var(--cell));grid-auto-rows:var(--row,var(--cell));gap:var(--snug)}
+.tile{position:relative;min-width:0;min-height:0;border-radius:26px;padding:19px;display:flex;flex-direction:column;gap:9px;font-size:16px;line-height:1.2}
+.stat{min-width:0;flex:none}.value{font:500 46px/1 var(--serif);white-space:nowrap;font-variant-numeric:lining-nums;margin:5px 0 4px}.tile .big{font:inherit}.unit{font-size:.5em}.line{text-wrap:balance}
 .alone{padding-top:26px!important}.alone>p{margin-bottom:10px}b{font-weight:inherit}
 /* A song's whole box is its link. A widget can ask for the same with class: 'link' */
 .song{position:relative}.song a::after,.link a::after{content:"";position:absolute;inset:0;border-radius:inherit}.song a:focus-visible,.link a:focus-visible{outline:none}:is(.song,.link):has(a:focus-visible){outline:3px solid var(--ink);outline-offset:3px}
@@ -65,22 +56,21 @@ section{padding-inline:var(--edge)}
 
 /* No WebGL */
 .flat #page :is(.say,.place span,h2,h3,p:not(:has(p)),li,dt,dd,button,.tag){-webkit-mask:var(--grain);mask:var(--grain)}
-.flat.cleanwords #page .tile :is(p,li,h3){-webkit-mask:none;mask:none}
+.flat.cleanwords #page :is(.tile,.cube) :is(p,li){-webkit-mask:none;mask:none}
 .flat .glass{background:linear-gradient(160deg,color-mix(in srgb,var(--paper) 50%,transparent),color-mix(in srgb,var(--glass) 30%,transparent) 40%,color-mix(in srgb,var(--paper) 72%,transparent));border:2px solid color-mix(in srgb,#fff 80%,transparent)}.flat.stained .glass{background:linear-gradient(160deg,color-mix(in srgb,#fff 32%,transparent),transparent 45%)}.flat .glass.shaped{background:none;border-color:transparent}
 
 @media(max-height:780px) and (min-width:1080px){.first .cubes{--tall:min(43svh,(100vw - 2*var(--edge) - 3*var(--gap))/4*1.1)}.first .cube .big{font-size:60px}.first .song .big{font-size:28px}.first .long .big{font-size:22px}}
-@media(max-width:1079px){:root{--edge:32px;--gap:18px;--pad:22px;--round:36px}.big{font-size:60px}.year,.numbers{padding-top:84px}.numbers+.map{padding-top:70px}.credits{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:1079px) and (orientation:portrait){.first h1,.now{grid-column:1/-1}.first{display:flex;flex-direction:column}.first .cubes{margin-top:auto;align-self:stretch}.now{margin-top:10px}.first .cubes{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:1.5fr auto 1fr auto;--tall:min(56svh,720px)}.first .cubes[data-n="1"],.first .cubes[data-n="2"]{grid-template-rows:1fr auto;--tall:min(22svh,300px)}.first .cubes[data-n="3"] .cube:last-child{grid-column:1/-1}.first .cubes[data-n="1"]{grid-template-columns:1fr}}
-@media(min-width:1180px) and (max-width:1279px){.tile{padding:16px}.tile .big{font-size:40px}}
-@media(max-width:619px){:root{--edge:16px;--gap:12px;--pad:16px;--round:26px}body{font-size:16px}h1,h2,h3{font-size:24px}.first{padding-block:18px 16px;min-height:0}.now{margin-top:6px}.big{font-size:44px}.cube{row-gap:2px}.yr{display:none}.song .big{font-size:22px}.long .big{font-size:17px}.here .lines p:nth-child(2),.left .lines p:nth-child(2),.plane .lines p:nth-child(2){display:none}
-.first .cubes{--tall:min(49svh,100vw + 6px);grid-template-rows:1.3fr auto 1fr auto}.first .cubes[data-n="1"],.first .cubes[data-n="2"]{grid-template-rows:1fr auto;--tall:min(24svh,(100vw - 44px)/2)}.year,.numbers{padding-top:64px}.numbers+.map{padding-top:54px}.numbers .top{margin-bottom:18px}.top{display:block}.year h2{font-size:min(24px,6.15vw)}.pill{font-size:18px;line-height:44px;padding:0 13px}.switch{gap:4px;margin:10px 0 0 -13px}
+@media(max-width:1079px){:root{--edge:32px;--gap:18px;--pad:22px;--round:36px}.big{font-size:60px}html:not(.one) .numbers{padding-top:70px}.numbers+.map{padding-top:64px}.credits{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1079px) and (orientation:portrait){.first h1,.now{grid-column:1/-1}.first{display:flex;flex-direction:column}.first .cubes{margin-top:auto;align-self:stretch}.now{margin-top:10px}.first .cubes{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:1.5fr auto auto 1fr auto auto;--tall:min(56svh,720px)}.first .cubes[data-n="1"],.first .cubes[data-n="2"]{grid-template-rows:1fr auto auto;--tall:min(22svh,300px)}.first .cubes[data-n="3"] .cube:last-child{grid-column:1/-1}.first .cubes[data-n="1"]{grid-template-columns:1fr}}
+@media(max-width:619px){:root{--edge:16px;--gap:12px;--pad:16px;--round:26px}body{font-size:16px}h1,h2,h3{font-size:24px}.first{padding-block:18px 16px;min-height:0}.now{margin-top:6px}.big{font-size:44px}.cube{row-gap:2px}.song .big{font-size:22px}.long .big{font-size:17px}
+.first .cubes{--tall:min(49svh,100vw + 6px);grid-template-rows:1.3fr auto auto 1fr auto auto}.first .cubes[data-n="1"],.first .cubes[data-n="2"]{grid-template-rows:1fr auto auto;--tall:min(24svh,(100vw - 44px)/2)}html:not(.one) .numbers{padding-top:48px}.numbers+.map{padding-top:54px}.numbers .top{margin-bottom:18px}.top :is(h1,h2){font-size:min(23px,6vw)}.top{gap:12px}.years{font-size:18px}
 #sheet{border-radius:0 0 34px 34px}#end{padding-block:56px 22px;gap:18px}#end h2{font-size:22px}.credits{grid-template-columns:1fr;gap:0}.credits div{display:flex;gap:0 14px;align-items:baseline;line-height:30px}.credits dt{flex:0 0 112px;font-size:17px;line-height:30px;margin:0}.credits a{padding:0}.last{gap:0 18px}
 .chartmap{height:min(100vw,66svh)}.map.empty .chartmap{height:56vw}.tag{font-size:15px;line-height:18px}
-.numbers{--snug:10px}.map+.numbers{padding-top:26px}.tile{border-radius:20px;padding:16px}.tile .big{font-size:38px}.tile .next{font-size:23px}}
-/* Cells under 170px */
-.tight .tile:not(.land){font-size:14px;line-height:1.2}.tight .tile:not(.land,.w-films){padding:16px}.tight .tile .big{font-size:36px}.tight .tile .next{font-size:21px}
-.tight .tile.land{padding:16px;font-size:14px}.tight .land .at{margin-top:2px;line-height:1.15}
-.tiny .tile:not(.land){font-size:13px;line-height:1.15}.tiny .tile:not(.land,.w-films){padding:13px}.tiny .tile .big{font-size:30px}.tiny .tile .next{font-size:18px}.tiny .figure{gap:1px}.tiny .w-music[data-size="2x1"] .right{flex-basis:112px}.tiny .w-music[data-size="2x1"] li{font-size:14px}
+.numbers{--snug:10px}.tile{border-radius:20px}}
+/* Larger and smaller cells */
+.roomy .tile{padding:26px;font-size:19px;gap:14px}.roomy .value{font-size:72px}
+.tight .tile{padding:15px;font-size:14px;gap:7px}.tight .value{font-size:36px}
+.tiny .tile{padding:12px;font-size:13px;gap:5px}.tiny .value{font-size:30px;margin:3px 0 2px}
 /* Asked for less motion: the foot is simply the end of the page */
 @media(prefers-reduced-motion:reduce){#end{position:relative;bottom:auto}}
 @media(forced-colors:active){#page,#end{color:CanvasText!important}#print{display:none}}
