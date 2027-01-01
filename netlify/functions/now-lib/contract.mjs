@@ -36,7 +36,7 @@ const year = {
     code: { ...tally, days: numbers(366) },
     dictated: tally, claude: tally,
     whatsapp: { sent: n, since: s }, emails: { sent: n, received: n, since: s },
-    weather: { hottest: felt, coldest: felt },
+    weather: { hottest: felt, coldest: felt, rainyDays: n }, heart: { peak: n },
   },
 };
 
@@ -50,12 +50,13 @@ export const CONTRACT = {
     current: { from: s, fromCity: s, to: s, toCity: s, airline: s, number: s, departedAt: s, arrivesAt: s, distanceKm: n, aircraft: s },
     latest: landed, recent: each(landed, 5),
   },
-  music: { nowPlaying: b, ...track, recent: each(track, 10), topArtists: each({ name: s, plays: n }, 10), hours: { week: n, month: n, year: n, since: s } },
+  music: { nowPlaying: b, ...track, recent: each(track, 10), topArtists: each({ name: s, plays: n }, 10), topSong: { track: s, artist: s, plays: n }, hours: { week: n, month: n, year: n, since: s } },
   films: { recent: each({ title: s, year: n, watchedOn: s, rating: n, url: link, posterUrl: link }, 10), yearCount: n },
   meetings: { week: met, month: met, year: met, updatedAt: s },
   writing: { title: s, url: link, publishedOn: s, publication: s, words: { month: n, year: n } },
   code: { week: n, month: n, year: n, days: each({ date: s, count: n }, 7) },
   tabs: { open: n, updatedAt: s },
+  heart: { now: n },
   climbed: { metres: { month: n, year: n }, floors: { month: n, year: n }, peak: { name: s, metres: n } },
   dictated: { words: counts, since: s },
   claude: { messages: counts, since: s },

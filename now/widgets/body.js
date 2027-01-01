@@ -1,4 +1,4 @@
-/* Steps, climb, the hottest and coldest days, music and films. How to write a widget is at the top of travel.js */
+/* Steps, climb, the hottest and coldest days, rain, heart rate, music, the most played song and films. How to write a widget is at the top of travel.js */
 (window.NOW ||= []).push(now => {
   const { el, num, str, list, n0, n1, stat } = now, TAU = Math.PI * 2;
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -28,7 +28,7 @@
     return { feet: [all.slice(0, all.length / 2), all.slice(all.length / 2)], cols, each, top: Math.max(1, ...all.map(v => v || 0)) };
   }
   now.widget({
-    id: 'steps', shows: 'steps', sizes: ['2x1', '1x1'], stain: 1,
+    id: 'steps', shows: 'steps', sizes: { any: ['2x1'], 2: ['2x1', '1x1'] }, stain: 1,
     read: c => num(c.totals.steps?.total) ? c.totals.steps : null,
     draw(T, c) {
       const pic = el('div', 'feet'), k = tread(T, c.size);
@@ -122,7 +122,7 @@
   /* The last song played is only true now. The artists are from all time, so they say so */
   const song = c => { const M = c.live ? c.data.music : null, title = str(M?.track, 120); return title ? { title, by: str(M.artist, 60), href: now.safe(M.url, 'music'), art: now.safe(M.artworkUrl, 'art') } : null; };
   now.widget({
-    id: 'music', shows: 'music', sizes: ['2x1', '1x1'], stain: 3,
+    id: 'music', shows: 'music', sizes: { any: ['2x1'], 2: ['2x1', '1x1'] }, stain: 3,
     read: c => { const T = num(c.totals.music?.total) >= .5 ? c.totals.music : null, S = song(c), artists = list(c.data.music?.topArtists).map(a => str(a?.name, 80)).filter(Boolean); return T || artists.length || S ? { T, song: S, artists } : null; },
     draw({ T, song: S, artists }, c) {
       const months = T ? monthsOf(T).filter(v => v > 0) : [], art = S?.art ? now.photo(S.art) : null, pic = el('div', 'disc'), wide = c.w > 1;
@@ -133,6 +133,76 @@
     },
     css: `.w-music .disc{flex:1;min-height:0;min-width:0;align-self:stretch}.w-music .names{font:500 1.35em/1.22 var(--serif);margin:5px 0 3px}.w-music[data-size="2x1"]{flex-direction:row}.w-music[data-size="2x1"] .names{max-width:11em}`,
     cases: { artists: { T: null, song: null, artists: ['The Invented Band', 'Made Up Trio', 'Nobody Real'] }, played: { T: null, song: { title: 'An Extremely Long Song Title That Keeps on Going', by: 'The Longest Invented Orchestra', href: 'https://music.apple.com/' }, artists: [] }, most: { T: { total: 2184.6, since: null, until: null, months: [180, 170, 190, 200, 150, 160, 210, 190, 170, 180, 190, 194] }, song: { title: 'An Extremely Long Song Title That Keeps on Going…', by: 'The Longest Invented Orchestra of the North', href: 'https://music.apple.com/' }, artists: ['The Longest Invented Orchestra of the North', 'Made Up Trio', 'Nobody Real', 'Sample Choir'] }, least: { T: { total: 1, since: null, until: null, months: [1] }, song: null, artists: [] } },
+  });
+
+  /* A picture of its own, beside the words if there's width for it and under them if not */
+  const art = say => { const e = el('div', 'art'); e.setAttribute('role', 'img'); e.setAttribute('aria-label', say); return e; };
+  const beside = id => `.w-${id} .art{flex:1;min-height:0;min-width:0}.w-${id}[data-size="2x1"]{flex-direction:row}.w-${id}[data-size="2x1"] .art{flex:0 1 50%;margin-left:auto}`;
+
+  /* ---------- Rainy days: wellies in a puddle ---------- */
+  const welly = (p, x, y, h, tone) => { // x is its heel, y the ground
+    const g = p.x, w = h * .4, path = () => { g.beginPath(); g.moveTo(x + w * .06, y - h); g.lineTo(x + w * 1.0, y - h); g.lineTo(x + w * 1.0, y - h * .46); g.bezierCurveTo(x + w * 1.1, y - h * .33, x + w * 1.95, y - h * .38, x + w * 1.95, y - h * .06); g.lineTo(x + w * 1.95, y); g.lineTo(x, y); g.lineTo(x, y - h * .2); g.closePath(); };
+    erase(p); g.lineJoin = 'round'; g.lineWidth = Math.max(3, h * .09); path(); g.stroke(); g.fill(); p.ink(now.mark, tone); path(); g.fill();
+    erase(p); const t = Math.max(1.6, h * .05); g.fillRect(x - 1, y - h * .8, w * 1.1, t); g.fillRect(x - 1, y - h * .13, w * 2, t);
+  };
+  const drop = (p, x, y, r) => { const g = p.ink(now.mark, 1); g.beginPath(); g.moveTo(x, y - r * 2.1); g.quadraticCurveTo(x + r * 1.05, y - r * .6, x + r * .95, y + r * .1); g.arc(x, y + r * .1, r * .95, 0, Math.PI); g.quadraticCurveTo(x - r * 1.05, y - r * .6, x, y - r * 2.1); g.fill(); };
+  now.widget({
+    id: 'rain', shows: 'weather', sizes: ['1x1', '2x1'], stain: 2,
+    read: c => num(c.totals.weather?.rainyDays) > 0 ? c.totals.weather.rainyDays : null,
+    draw(n, c) {
+      const a = art('Wellies in a puddle');
+      c.paint(p => {
+        const b = now.boxOf(a), h = Math.min(b.h * .92, b.w * .54, 140); if (h < 18) return; const mid = b.x + b.w - Math.min(b.w / 2, h * .98), floor = b.y + b.h - h * .15, g = p.ink(now.mark, .42), r = Math.max(2.4, h * .065);
+        g.beginPath(); g.ellipse(mid, floor, h * .95, h * .14, 0, 0, TAU); g.fill();
+        welly(p, mid - h * .12, floor - h * .04, h * .9, 1); welly(p, mid - h * .66, floor + h * .04, h * .9, 1);
+        for (const [dx, dy] of [[-.84, .74], [-.8, .3], [.46, .84], [.8, .72], [.62, .46]]) drop(p, mid + dx * h, floor - dy * h, r);
+      });
+      return [stat('Rainy days', n0(n)), a];
+    },
+    css: beside('rain'), cases: { one: 1, most: 365 },
+  });
+
+  /* ---------- Heart rate: a heart, and the beat going through it. What it is now if that's known, and otherwise the year's peak ---------- */
+  now.widget({
+    id: 'heart', shows: 'heart', sizes: ['1x1', '2x1'], stain: 0,
+    read: c => { const at = c.live ? num(c.data.heart?.now) : null, peak = num(c.totals.heart?.peak); return at > 0 || peak > 0 ? { at: at > 0 ? at : null, peak: peak > 0 ? peak : null } : null; },
+    draw({ at, peak }, c) {
+      const a = art('A heart, with a beat going through it');
+      c.paint(p => {
+        const b = now.boxOf(a), h = Math.min(b.h, b.w * .62, 150), w = h * 1.12; if (h < 18) return; const x = b.x + b.w / 2, y = b.y + b.h - h * .5, g = p.x, t = Math.max(2.6, h * .065), e = w * .5;
+        const beat = () => { g.beginPath(); g.moveTo(b.x + t, y); for (const [dx, dy] of [[-.56, 0], [-.4, 0], [-.34, -.07], [-.27, 0], [-.18, 0], [-.07, -.15], [.06, .18], [.15, 0], [.56, 0]]) g.lineTo(x + dx * e * 1.5, y + dy * h); g.lineTo(b.x + b.w - t, y); g.stroke(); };
+        const shape = k => { const T = y - h * .5 * k, B = y + h * .5 * k, s = w * .5 * k; g.beginPath(); g.moveTo(x, B); g.bezierCurveTo(x - s * .5, B - h * .24 * k, x - s, y + h * .1, x - s, y - h * .16); g.bezierCurveTo(x - s, T - h * .05, x - s * .22, T - h * .08, x, y - h * .26); g.bezierCurveTo(x + s * .22, T - h * .08, x + s, T - h * .05, x + s, y - h * .16); g.bezierCurveTo(x + s, y + h * .1, x + s * .5, B - h * .24 * k, x, B); g.closePath(); };
+        g.lineCap = g.lineJoin = 'round'; p.ink(now.mark, 1); g.lineWidth = t; beat(); erase(p); g.lineWidth = t * 1.6; shape(1); g.stroke(); g.fill(); p.ink(now.mark, 1); shape(1); g.fill(); g.save(); shape(1); g.clip(); erase(p); g.lineWidth = t * .9; beat(); g.restore();
+      });
+      return [at ? stat('Heart rate', n0(at), peak >= at ? `${n0(peak)} peak` : null, 'bpm') : stat('Heart rate', n0(peak), null, 'peak'), a];
+    },
+    css: beside('heart'), cases: { now: { at: 61, peak: null }, both: { at: 104, peak: 199 }, peak: { at: null, peak: 199 } },
+  });
+
+  /* ---------- Most played: a tape that's been played until it came out. It's from all time, like the top artists, so it doesn't give a number ---------- */
+  const cassette = (p, x, y, w) => { // its top left
+    const h = w * .62, g = p.x, hole = (k, r) => { g.beginPath(); g.arc(x + w * k, y + h * .5, r, 0, TAU); g.fill(); };
+    erase(p); g.beginPath(); g.roundRect(x - 2, y - 2, w + 4, h + 4, w * .08); g.fill(); p.ink(now.mark, 1); g.beginPath(); g.roundRect(x, y, w, h, w * .07); g.fill();
+    erase(p); g.beginPath(); g.roundRect(x + w * .1, y + h * .12, w * .8, h * .58, w * .035); g.fill(); p.ink(now.mark, 1); g.fillRect(x + w * .18, y + h * .2, w * .64, Math.max(1.4, h * .045));
+    g.beginPath(); g.roundRect(x + w * .2, y + h * .32, w * .6, h * .34, h * .17); g.fill(); erase(p); hole(.34, h * .11); hole(.66, h * .11); g.fillRect(x + w * .44, y + h * .42, w * .12, h * .15);
+    g.beginPath(); g.moveTo(x + w * .27, y + h); g.lineTo(x + w * .31, y + h * .8); g.lineTo(x + w * .69, y + h * .8); g.lineTo(x + w * .73, y + h); g.lineTo(x + w * .69, y + h); g.lineTo(x + w * .66, y + h * .855); g.lineTo(x + w * .34, y + h * .855); g.lineTo(x + w * .31, y + h); g.closePath(); g.fill();
+  };
+  now.widgets(c => {
+    const S = c.data.music?.topSong, title = str(S?.track, 120), long = title.length > 26;
+    return [{
+      id: 'song', shows: 'music', sizes: { any: ['2x1'], 2: long ? ['2x1'] : ['2x1', '1x1'] }, stain: 4, // a title needs the width
+      read: () => title ? { title, by: str(S.artist, 60) } : null,
+      draw(v, c) {
+        const a = art('A cassette with its tape coming out'), words = el('div', 'stat', el('p', 'label', 'Most played'), el('p', 'names', v.title), v.by ? el('p', 'line', v.by) : null); words.dataset.fit = c.w > 1 ? 1 : .68;
+        c.paint(p => {
+          const b = now.boxOf(a), w = Math.min(b.w * .96, b.h / .86, 220), h = w * .62; if (w < 34) return; const x = b.x + b.w - w, y = b.y + Math.max(0, (b.h - h * 1.38) / (c.w > 1 ? 2 : 1)), g = p.ink(now.mark, 1), low = y + h * 1.2;
+          g.lineWidth = Math.max(2, w * .024); g.lineCap = g.lineJoin = 'round'; g.beginPath(); g.moveTo(x + w * .68, y + h * .9); g.bezierCurveTo(x + w * .74, low + h * .2, x + w * .98, low + h * .12, x + w * .88, low - h * .06); g.bezierCurveTo(x + w * .78, low - h * .2, x + w * .6, low + h * .22, x + w * .48, low + h * .06); g.bezierCurveTo(x + w * .38, low - h * .1, x + w * .56, low - h * .14, x + w * .5, low + h * .02); g.bezierCurveTo(x + w * .42, low + h * .22, x + w * .2, low + h * .14, x + w * .04, low + h * .02); g.stroke(); cassette(p, x, y, w);
+        });
+        return [words, a];
+      },
+      css: beside('song') + '.w-song .names{font:500 1.35em/1.15 var(--serif);margin:5px 0 4px;text-wrap:balance;min-width:0}.w-song[data-size="2x1"] .stat{flex:0 1 56%;align-self:flex-start}.w-song.crowded .art{display:none}.w-song.crowded[data-size="2x1"] .stat{flex:1}.w-song[data-size="2x1"] .art{flex:1 1 0}',
+      cases: { long: { title: 'An Invented Song That Goes On (Ten Minute Version) [Live]', by: 'The Longest Invented Orchestra' }, one: { title: 'Interminableness', by: 'Nobody Real' }, short: { title: 'Clay', by: null } },
+    }];
   });
 
   /* ---------- Films: a cinema. A seat is taken for each film, and what's been on is up on the screen. ---------- */

@@ -35,9 +35,17 @@ struct Payload: Codable, Equatable {
 struct Extras: Codable, Equatable {
     struct Photos: Codable, Equatable { var replace: Bool?; var days: [Payload.Photo] }
     /// What your account played last, newest first. Apple gives the order but not when.
-    struct Music: Codable, Equatable { var at: String; var account: [Payload.Song] }
+    struct Music: Codable, Equatable { var at: String; var account: [Payload.Song]?; var top: Top? }
+    struct Top: Codable, Equatable { var track, artist: String; var plays: Int }
+    /// The latest reading, and the highest of each year. No other readings are sent.
+    struct Heart: Codable, Equatable {
+        struct Reading: Codable, Equatable { var at: String; var bpm: Int }
+        struct Peak: Codable, Equatable { var year, bpm: Int }
+        var at: String; var latest: Reading?; var peaks: [Peak]
+    }
     var photos: Photos?
     var music: Music?
+    var heart: Heart?
     var location: Payload.Place? // when only the country is known
 }
 
@@ -85,6 +93,12 @@ enum Make {
         Dictionary(plays.map { ($0.artist, $0.count) }, uniquingKeysWith: +).filter { $0.value > 0 && !$0.key.isEmpty }
             .map { Payload.Artist(name: String($0.key.prefix(200)), plays: $0.value) }
             .sorted { ($0.plays, $1.name) > ($1.plays, $0.name) }.prefix(10).map { $0 }
+    }
+
+    /// The song played most. A tie goes to the first by name, so it doesn't change from one send to the next.
+    static func topSong(_ plays: [(track: String, artist: String, count: Int)]) -> Extras.Top? {
+        plays.filter { $0.count > 0 && !$0.track.isEmpty && !$0.artist.isEmpty }.max { ($0.count, $1.track) < ($1.count, $0.track) }
+            .map { .init(track: String($0.track.prefix(200)), artist: String($0.artist.prefix(200)), plays: $0.count) }
     }
 
     /// What still has to be filled in before anything can be sent, in words. nil when nothing does.

@@ -38,7 +38,7 @@
    c, WHAT draw() AND read() ARE TOLD
      c.year        '2026', the year the page is about. c.current: is it this year? c.live: is this the page about now? Anything only true right now needs c.live
      c.totals      that year's totals: c.totals.steps, .climbed, .music, .films, .meetings, .writing, .code, .dictated, .claude,
-                   .whatsapp, .emails, .weather.
+                   .whatsapp, .emails, .weather, .heart.
                    Each is null when nothing was counted. Not every field is always there.
      c.flights     that year's flights: count, distanceKm, hoursInAir, airports, months, longest ... or null
      c.Y           the rest of that year: elapsed, total (days in it), countries [{code, name, days, cities}], days [{date, code, city, ahead}],
@@ -72,6 +72,7 @@
      num(v), str(v, max), list(v): clean what comes from the data. It's untrusted: only ever put it in as text, never innerHTML
      safe(url, 'film' | 'music' | 'art' | 'poster') -> url or null, linked(text, url)
      widgets(c => [ ... ])   for a set that depends on the year: return as many widgets as you need
+   Words that may be long: set data-fit on the element that holds them, and its .names get smaller (to 14px) until it fits that share of the widget's height, 1 for all of it. If they still don't, the widget gets the class crowded: leave the picture out. Nothing is cut off.
    Classes the page already styles: .label, .value, .unit and .line, which stat() makes, and .sr (only read aloud).
    Words are inked by the page wherever the browser puts them, so CSS colour, opacity and background don't show. All text is one colour.
 

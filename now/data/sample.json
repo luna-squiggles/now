@@ -1375,7 +1375,11 @@
             "city": "Seoul",
             "countryCode": "KR",
             "date": "2026-12-27"
-          }
+          },
+          "rainyDays": 117
+        },
+        "heart": {
+          "peak": 184
         }
       }
     },
@@ -1674,7 +1678,11 @@
             "city": "Busan",
             "countryCode": "KR",
             "date": "2027-01-03"
-          }
+          },
+          "rainyDays": 3
+        },
+        "heart": {
+          "peak": 158
         }
       }
     }
@@ -1834,6 +1842,11 @@
         "plays": 9
       }
     ],
+    "topSong": {
+      "track": "Paper Lanterns",
+      "artist": "The Invented Band",
+      "plays": 87
+    },
     "hours": {
       "week": 11.4,
       "month": 15.9,
@@ -1937,6 +1950,9 @@
         "count": 6
       }
     ]
+  },
+  "heart": {
+    "now": 68
   },
   "tabs": {
     "open": 143,

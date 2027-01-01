@@ -24,6 +24,7 @@ struct Home: View {
     @AppStorage("climbed") private var climbed = true
     @AppStorage("music") private var music = true
     @AppStorage("photos") private var photos = false
+    @AppStorage("heart") private var heart = false
     @AppStorage("site") private var site = Sync.usualSite
     @AppStorage("started") private var started = false
     @State private var token = ""
@@ -61,6 +62,11 @@ struct Home: View {
                     Toggle("Music", isOn: $music)
                 }
                 if started {
+                    Section {
+                        Toggle("Heart rate", isOn: $heart).onChange(of: heart) { if heart { Task { await sync.askHeart() } } }
+                    } footer: {
+                        Text("Needs a watch. Your site gets your latest reading and the highest of each year, and shows the latest only for three hours.")
+                    }
                     Section {
                         Toggle("Places from photos", isOn: $photos).onChange(of: photos) { if photos { Task { await sync.askPhotos() } } }
                     } footer: {

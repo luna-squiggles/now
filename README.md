@@ -6,7 +6,7 @@ Source code for [now.lunamustfa.com](https://now.lunamustfa.com), a self-updatin
 
 The system has three parts.
 
-1. **Collectors.** An [iPhone app](docs/sources.md#iphone) sends location, steps, floors climbed and music. A [Mac helper](docs/sources.md#mac) sends flights, meeting totals, dictation counts, and counts of Claude Code messages, WhatsApp messages and emails every half hour. Both authenticate with a shared token.
+1. **Collectors.** An [iPhone app](docs/sources.md#iphone) sends location, steps, floors climbed, music and, optionally, heart rate. A [Mac helper](docs/sources.md#mac) sends flights, meeting totals, dictation counts, and counts of Claude Code messages, WhatsApp messages and emails every half hour. Both authenticate with a shared token.
 2. **Server.** Netlify functions validate and store incoming data, and retrieve weather, films, writing and GitHub contributions from external services. Each source is optional and is implemented as a separate module in `netlify/functions/now-lib/sources`.
 3. **Page.** A static page in `now/` displays the public data. Sources that are not connected are omitted.
 

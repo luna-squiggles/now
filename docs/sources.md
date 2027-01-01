@@ -5,6 +5,7 @@ Every source is optional. Whatever isn't connected is left off the page.
 | Shows | Comes from | You need |
 |---|---|---|
 | Place, steps, floors climbed, music | The iPhone app in `tools/now/phone` | A Mac with Xcode and an iPhone on iOS 26 or later |
+| Heart rate: latest, and the year's highest | The same app, from Health | A watch that saves heart rate to Health |
 | Days in each country and town | Your place each day, and your flights | Either of those |
 | Weather | Open-Meteo, from your town | Nothing. It's free for non-commercial sites, and has to be credited on the page |
 | Flights and the map | Flighty for Mac | Flighty |
@@ -16,7 +17,7 @@ Every source is optional. Whatever isn't connected is left off the page.
 | Messages to Claude | Claude Code in the terminal on your Mac | Claude Code |
 | WhatsApps sent | WhatsApp for Mac | WhatsApp for Mac, linked to your phone |
 | Emails sent and received | Apple Mail | Your accounts set up in Mail |
-| Hottest and coldest day | Open-Meteo, from the towns you were in | Nothing |
+| Hottest and coldest day, rainy days | Open-Meteo, from the towns you were in | Nothing |
 | Tabs open | A tab organiser of your own on your Mac. Not included | `tabOrganiser` in `sync.json` |
 
 The other settings are in `.env.example`.
@@ -40,8 +41,13 @@ A paid Apple developer account is best. With a free one the app stops after 7 da
 4. In the app, paste your token and tap **Allow access and send**. Choose **Change to Always Allow** for location, and **All Recorded Data and Future Data** if Health asks how much to share.
 5. For songs you stream as well as those in your library, open the app's identifier in your Apple developer account, go to **App Services** and tick **MusicKit**. This needs a paid account.
 6. **Places from photos** is off until you turn it on. It works out where you were on each day of this year and last. Apple Maps is asked which town each position is in. Your site gets the date, town and country, never a photo or a position.
+7. **Heart rate** is also off until you turn it on. Your site gets the latest reading and the highest of each year, and no others. The page shows the latest only for three hours.
 
 Don't swipe the app away in the app switcher: iOS stops waking it until you open it again. When you update it, install over the top rather than deleting it first, or it loses its count of music.
+
+Top artists and the most played song use the Music app's own play counts, for songs in your library, since you added them.
+
+A rainy day is one with at least 1 mm of rain in a town you were in. The count appears once every day but the last week has been looked up.
 
 Height is worked out from floors, at about 3 metres each, which is how Apple counts them.
 

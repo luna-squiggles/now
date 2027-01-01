@@ -6,8 +6,8 @@ configFiles: { Debug: Shared.xcconfig, Release: Shared.xcconfig }
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "1.2"
-    CURRENT_PROJECT_VERSION: "3"
+    MARKETING_VERSION: "1.3"
+    CURRENT_PROJECT_VERSION: "4"
     CODE_SIGN_STYLE: Automatic
     TARGETED_DEVICE_FAMILY: "1"
     SWIFT_EMIT_LOC_STRINGS: NO
@@ -32,12 +32,12 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NowSite: $(NOW_SITE)
         ITSAppUsesNonExemptEncryption: false
-        NSHealthShareUsageDescription: Sends your steps and floors climbed for each day to your own /now page.
+        NSHealthShareUsageDescription: Sends your steps and floors climbed for each day to your own /now page and, if you turn it on, your latest heart rate and the highest of each year.
         NSLocationWhenInUseUsageDescription: Works out which city you are in. Only the town and country leave your phone.
         NSLocationAlwaysAndWhenInUseUsageDescription: Keeps your page's city right while the app is closed. Only the town and country leave your phone.
         NSPhotoLibraryUsageDescription: Reads where and when your photos were taken, to work out which city you were in each day. No photo leaves your phone, only the date, town and country.
         PHPhotoLibraryPreventAutomaticLimitedAccessAlert: true
-        NSAppleMusicUsageDescription: Sends the songs you played last, your most played artists and how long you listen to your own /now page.
+        NSAppleMusicUsageDescription: Sends the songs you played last, your most played artists and song, and how long you listen to your own /now page.
     entitlements:
       path: build/NowPhone.entitlements
       properties:

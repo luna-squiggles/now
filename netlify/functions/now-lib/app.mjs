@@ -29,12 +29,13 @@ import climbed from './sources/climbed.mjs';
 import dictated from './sources/dictated.mjs';
 import claude from './sources/claude.mjs';
 import past from './sources/past.mjs';
+import heart from './sources/heart.mjs';
 import whatsapp from './sources/whatsapp.mjs';
 import emails from './sources/emails.mjs';
 
-export const SOURCES = [location, days, photos, steps, flights, weather, music, films, meetings, writing, code, tabs, climbed, dictated, claude, past, whatsapp, emails];
+export const SOURCES = [location, days, photos, steps, flights, weather, music, films, meetings, writing, code, tabs, climbed, dictated, claude, past, whatsapp, emails, heart];
 // Newer things this version accepts, so an up-to-date sender never sends them to an older site.
-const TAKES = ['meetings.months', 'photos', 'music.account', 'music.months', 'location.country', 'whatsapp', 'emails'];
+const TAKES = ['meetings.months', 'photos', 'music.account', 'music.months', 'location.country', 'whatsapp', 'emails', 'heart', 'music.top'];
 const MAX_BYTES = 512 * 1024;
 
 /** The time zone the page counts days in: wherever the phone last was, else the last landing. */
@@ -84,7 +85,7 @@ export async function build({ store, now, env, fetch, config }) {
     const centre = shows('centre') ? (await import('./centre.mjs')).centre : null; // its tables are big, so only when it's shown
     return yearsBlock(ctx.days, states.flights, today, firstYear, centre);
   });
-  for (const key of ['location', 'weather', 'steps', 'music', 'films', 'meetings', 'writing', 'code', 'tabs', 'climbed', 'dictated', 'claude']) if (!shows(key)) out[key] = null;
+  for (const key of ['location', 'weather', 'steps', 'music', 'films', 'meetings', 'writing', 'code', 'tabs', 'climbed', 'dictated', 'claude', 'heart']) if (!shows(key)) out[key] = null;
   if (!shows('countries', 'days', 'flights', 'centre')) out.years = null;
   for (const y of Object.values(out.years ?? {})) {
     if (!shows('countries', 'days', 'flights')) Object.assign(y, { daysKnown: null, daysAtSea: null, countries: [], timeline: [], flights: null });

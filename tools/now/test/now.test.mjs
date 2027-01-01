@@ -9,6 +9,7 @@ import { isWholeBlog, readPosts } from '../../../netlify/functions/now-lib/sourc
 import { centre, placeAt } from '../../../netlify/functions/now-lib/centre.mjs';
 import { PEAKS } from '../../../netlify/functions/now-lib/peaks.mjs';
 import { countWords } from '../../../netlify/functions/now-lib/rss.mjs';
+import { gaps, rainyDays } from '../../../netlify/functions/now-lib/sources/past.mjs';
 
 const TOKEN = 'test-token-0123456789-0123456789-0123';
 const at = s => Date.parse(s);
@@ -684,7 +685,7 @@ test('meetings: what an older version stored is kept, and past months never shri
   await s.ok({ meetings: { ...p, months: [{ month: '2026-12', count: 0, hours: 0 }] } }, now); // a calendar that has forgotten
   assert.deepEqual([(await total()).total, (await total()).months[11]], [60, 6]);
   for (const bad of [{ month: '2026-13', count: 1, hours: 1 }, { month: '2026-12', count: 1, hours: 1, title: 'SECRET' }, { month: '2026-12-04', count: 1, hours: 1 }]) assert.equal((await s.send({ meetings: { ...p, months: [bad] } }, now)).status, 400);
-  assert.deepEqual((await s.send({ meetings: p }, now)).takes, ['meetings.months', 'photos', 'music.account', 'music.months', 'location.country', 'whatsapp', 'emails']);
+  assert.deepEqual((await s.send({ meetings: p }, now)).takes, ['meetings.months', 'photos', 'music.account', 'music.months', 'location.country', 'whatsapp', 'emails', 'heart', 'music.top']);
   const late = site(); // an autumn start: the months it has, and since when
   await late.ok({ meetings: { ...p, months: [{ month: '2026-11', count: 2, hours: 1 }, { month: '2026-12', count: 3, hours: 1.25 }] } }, now);
   const t = (await late.see(now)).years[2026].totals.meetings;
@@ -950,13 +951,14 @@ test('hottest and coldest day: only finished days, only where you were, looked u
     if (u.hostname.startsWith('geocoding')) return answer({ results: q.name === 'Nowhere' ? [] : [{ country_code: 'ZZ' }, { country_code: q.countryCode, latitude: q.name === 'Osaka' ? 34 : 60, longitude: 1 }] });
     if (!u.hostname.startsWith('archive')) throw new Error('not needed');
     const time = range(q.start_date, q.end_date, 'x', 0).map(d => d.date), warm = +q.latitude === 34;
-    return answer({ daily: { time, temperature_2m_max: time.map(d => (d === blank ? null : warm ? 31.6 : 2)), temperature_2m_min: time.map(d => (d === '2027-01-03' ? -0.2 : warm ? 20 : -11.5)) } });
+    return answer({ daily: { time, temperature_2m_max: time.map(d => (d === blank ? null : warm ? 31.6 : 2)), temperature_2m_min: time.map(d => (d === '2027-01-03' ? -0.2 : warm ? 20 : -11.5)), rain_sum: time.map(d => ({ '2026-12-30': 1, '2026-12-31': 0.9, '2027-01-01': 12 })[d] ?? 0) } });
   };
   const s = site({ fetch }), now = '2027-01-05T03:00:00Z';
   await s.ok({ days: [{ from: '2026-12-30', to: '2027-01-02', countryCode: 'JP', city: 'Osaka' }, { from: '2027-01-03', to: '2027-01-05', countryCode: 'NO', city: 'Bodo' }, { from: '2027-01-04', to: '2027-01-04', countryCode: 'NO', city: 'Nowhere', also: true }] }, now);
   blank = '2027-01-04'; // not recorded yet
   let y = (await s.see(now)).years;
-  assert.deepEqual(y[2026].totals.weather, { hottest: { temp: 32, city: 'Osaka', countryCode: 'JP', date: '2026-12-30' }, coldest: { temp: 20, city: 'Osaka', countryCode: 'JP', date: '2026-12-30' } });
+  assert.deepEqual(y[2026].totals.weather, { hottest: { temp: 32, city: 'Osaka', countryCode: 'JP', date: '2026-12-30' }, coldest: { temp: 20, city: 'Osaka', countryCode: 'JP', date: '2026-12-30' }, rainyDays: 1 });
+  assert.equal(y[2027].totals.weather.rainyDays, 1);
   assert.deepEqual(y[2027].totals.weather.coldest, { temp: 0, city: 'Bodo', countryCode: 'NO', date: '2027-01-03' });
   const first = asked.filter(h => h === 'archive-api').length; assert.equal(first, 2);
   await s.see('2027-01-05T04:00:00Z');
@@ -972,4 +974,39 @@ test('hottest and coldest day: only finished days, only where you were, looked u
   await off.ok({ days: [{ from: '2026-12-30', to: '2027-01-02', countryCode: 'JP', city: 'Osaka' }] }, now);
   assert.equal((await off.see(now)).years[2027].totals.weather, null);
   assert.equal(asked.length, 0); // weather is switched off, so nothing is looked up
+});
+
+test('rainy days: never half a count, and rain is added to what an older version stored', () => {
+  const days = { '2026-06-01': [{ city: 'Osaka', countryCode: 'JP' }], '2026-06-02': [{ city: 'Osaka', countryCode: 'JP' }, { city: 'Nowhere', countryCode: 'NO' }] };
+  const state = (...temps) => ({ places: { 'JP|Osaka': { found: true }, 'NO|Nowhere': { found: false, at: 5 } }, temps: { 'JP|Osaka': Object.fromEntries(temps) } });
+  const old = state(['2026-06-01', [20, 10]], ['2026-06-02', [20, 10, 4]]), full = state(['2026-06-01', [20, 10, 2]], ['2026-06-02', [20, 10, 4]]);
+  const ctx = { today: '2026-12-31', now: 10 };
+  assert.deepEqual(gaps(days, old, ctx).map(g => [g.key, g.from, g.to]), [['JP|Osaka', '2026-06-01', '2026-06-01']]);
+  assert.deepEqual([rainyDays(old, days, 2026, ctx.today), rainyDays(full, days, 2026, ctx.today), rainyDays(null, {}, 2026, ctx.today)], [null, 2, null]);
+  assert.equal(rainyDays(old, days, 2026, '2026-06-05'), 1); // the newest days may not be recorded yet
+});
+
+test('heart rate: the latest only while it is recent, and the year’s highest', async () => {
+  const s = site(), now = '2027-01-05T12:00:00Z', send = (at, latest, peaks) => s.ok({ heart: { at, latest, peaks } }, at);
+  await send(now, { at: '2027-01-05T11:50:00Z', bpm: 71 }, [{ year: 2026, bpm: 188 }, { year: 2027, bpm: 150 }]);
+  const see = async t => { const d = await s.see(t); return [d.heart, d.years[2026].totals.heart, d.years[2027].totals.heart]; };
+  assert.deepEqual(await see(now), [{ now: 71 }, { peak: 188 }, { peak: 150 }]);
+  assert.deepEqual((await see('2027-01-05T15:00:00Z'))[0], null); // the watch is off
+  await send('2027-01-06T12:00:00Z', null, [{ year: 2027, bpm: 161 }]); // last year's isn't sent again, and stays
+  assert.deepEqual(await see('2027-01-06T12:00:00Z'), [null, { peak: 188 }, { peak: 161 }]);
+  for (const heart of [{ at: now, peaks: [], days: [] }, { at: now, latest: { at: now, bpm: 400 }, peaks: [] }, { at: now, peaks: [{ year: 2027, bpm: 150, date: '2027-01-02' }] }, { at: now, peaks: [{ year: 2029, bpm: 150 }] }, []])
+    assert.equal((await s.send({ heart }, now)).status, 400, JSON.stringify(heart));
+  const off = site({ config: { firstYear: 2026, cubes: ['steps'] } });
+  await off.ok({ heart: { at: now, latest: { at: now, bpm: 71 }, peaks: [{ year: 2027, bpm: 150 }] } }, now);
+  assert.ok(!JSON.stringify(await off.see(now)).includes('150'));
+});
+
+test('most-played song: kept beside the rest of the music', async () => {
+  const s = site(), at = '2027-01-10T12:00:00Z', later = '2027-01-10T13:00:00Z';
+  await s.ok({ music: { ...songs, at } }, at);
+  assert.equal((await s.see(at)).music.topSong, null);
+  await s.ok({ music: { at, top: { track: 'Kiln', artist: 'Nobody', plays: 40 } } }, at);
+  await s.ok({ music: { ...songs, at: later } }, later);
+  assert.deepEqual((await s.see(later)).music.topSong, { track: 'Kiln', artist: 'Nobody', plays: 40 });
+  assert.equal((await s.send({ music: { at: later, top: { track: 'Kiln', artist: 'Nobody', plays: 40, album: 'x' } } }, later)).status, 400);
 });

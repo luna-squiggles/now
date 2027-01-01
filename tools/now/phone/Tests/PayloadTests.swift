@@ -209,3 +209,15 @@ private func when(_ s: String) -> Date { try! Date(s, strategy: .iso8601) }
     let e = Extras(location: .init(city: nil, countryCode: "GB", timezone: "Europe/London", at: "2027-01-04T00:00:00Z"))
     #expect(!String(decoding: try JSONEncoder().encode(e), as: UTF8.self).contains("city"))
 }
+
+@Test func topSongIsSteady() {
+    #expect(Make.topSong([("B", "x", 9), ("A", "x", 9), ("C", "x", 2), ("", "x", 50), ("D", "", 50)]) == .init(track: "A", artist: "x", plays: 9))
+    #expect(Make.topSong([("A", "x", 0)]) == nil)
+}
+
+@Test func extrasSayOnlyWhatTheyHold() throws {
+    let keys = { (e: Extras) in try JSONSerialization.jsonObject(with: JSONEncoder().encode(e)) as! [String: [String: Any]] }
+    #expect(try keys(Extras(music: .init(at: "x", top: .init(track: "a", artist: "b", plays: 1))))["music"]!.keys.sorted() == ["at", "top"])
+    #expect(try keys(Extras(music: .init(at: "x", account: [])))["music"]!.keys.sorted() == ["account", "at"])
+    #expect(try keys(Extras(heart: .init(at: "x", latest: nil, peaks: [.init(year: 2027, bpm: 150)])))["heart"]!.keys.sorted() == ["at", "peaks"])
+}

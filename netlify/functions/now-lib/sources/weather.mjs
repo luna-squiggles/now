@@ -1,7 +1,7 @@
 // Weather for the current city, from Open-Meteo: no key, free for non-commercial
 // sites, and must be credited on the page (CC BY 4.0). Only the city's name is sent.
 import { HOUR, MINUTE, grab } from '../util.mjs';
-import { extremes } from './past.mjs';
+import { extremes, rainyDays } from './past.mjs';
 
 const SKY = {
   0: 'Clear', 1: 'Mostly clear', 2: 'Partly cloudy', 3: 'Overcast', 45: 'Fog', 48: 'Freezing fog',
@@ -43,8 +43,11 @@ export default {
     };
   },
 
-  /** The hottest and coldest day, from what past.mjs has looked up. */
-  year: (_, year, { states, days }) => extremes(states.past, days, year),
+  /** The hottest and coldest day and the rainy ones, from what past.mjs has looked up. */
+  year(_, year, { states, days, today }) {
+    const found = extremes(states.past, days, year);
+    return found && { ...found, rainyDays: rainyDays(states.past, days, year, today) };
+  },
 
   block: (state, { now, location }) =>
     (location?.city && state?.now && state.place.key === keyOf(location) && now - state.at < 3 * HOUR ? state.now : null),

@@ -132,8 +132,8 @@ const latestFirst = [...flights].reverse();
 
 totals[2027].steps.dailyAverage = avg(stepDays);
 const felt = (temp, city, countryCode, date) => ({ temp, city, countryCode, date });
-Object.assign(totals[2026], { whatsapp: { sent: 9340, since: null }, emails: { sent: 412, received: 3268, since: null }, weather: { hottest: felt(34, 'New York', 'US', '2026-06-24'), coldest: felt(-9, 'Seoul', 'KR', '2026-12-27') } });
-Object.assign(totals[2027], { whatsapp: { sent: 286, since: null }, emails: { sent: 17, received: 143, since: null }, weather: { hottest: felt(9, 'Busan', 'KR', '2027-01-08'), coldest: felt(-4, 'Busan', 'KR', '2027-01-03') } });
+Object.assign(totals[2026], { whatsapp: { sent: 9340, since: null }, emails: { sent: 412, received: 3268, since: null }, weather: { hottest: felt(34, 'New York', 'US', '2026-06-24'), coldest: felt(-9, 'Seoul', 'KR', '2026-12-27'), rainyDays: 117 }, heart: { peak: 184 } });
+Object.assign(totals[2027], { whatsapp: { sent: 286, since: null }, emails: { sent: 17, received: 143, since: null }, weather: { hottest: felt(9, 'Busan', 'KR', '2027-01-08'), coldest: felt(-4, 'Busan', 'KR', '2027-01-03'), rainyDays: 3 }, heart: { peak: 158 } });
 const years = { 2026: year('2026', 365, timeline26), 2027: year('2027', 10, timeline27) };
 for (const y of Object.keys(years)) years[y].totals = totals[y];
 
@@ -156,6 +156,7 @@ const sample = {
       { track: 'Dusk Again', artist: 'Made Up Trio', album: 'Kiln', artworkUrl: null, url: null, playedAt: '2027-01-10T06:34:00Z' },
     ],
     topArtists: [{ name: 'The Invented Band', plays: 41 }, { name: 'Made Up Trio', plays: 33 }, { name: 'Nobody Real', plays: 18 }, { name: 'Sample Choir', plays: 12 }, { name: 'Test Pressing', plays: 9 }],
+    topSong: { track: 'Paper Lanterns', artist: 'The Invented Band', plays: 87 },
     hours: { week: 11.4, month: 15.9, year: 15.9, since: '2026-10-12' },
   },
   films: {
@@ -170,6 +171,7 @@ const sample = {
   meetings: { week: { count: 9, hours: 6.5 }, month: { count: 11, hours: 8.3 }, year: { count: 11, hours: 8.3 }, updatedAt: '2027-01-10' },
   writing: { title: 'On walking the long way round', url: 'https://blog.example.com/p/the-long-way-round', publishedOn: '2027-01-06', publication: 'An Invented Blog', words: { month: 1480, year: 1480 } },
   code: { week: total(code27.slice(-7)), month: total(code27), year: total(code27), days: stepDays.slice(-7).map(({ date }, i) => ({ date, count: code27[i + 3] })) },
+  heart: { now: 68 },
   tabs: { open: 143, updatedAt: '2027-01-10' },
   climbed: { metres: { month: 411, year: 411 }, floors: { month: 137, year: 137 }, peak: { name: 'Sugarloaf Mountain', metres: 395 } },
   dictated: { words: { week: 4210, month: 5130, year: 5130 }, since: null },

@@ -24,8 +24,9 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
     @ObservationIgnored private let health = HKHealthStore()
     @ObservationIgnored private let walked = HKQuantityType(.stepCount)
     @ObservationIgnored private let climbed = HKQuantityType(.flightsClimbed)
+    @ObservationIgnored private let heart = HKQuantityType(.heartRate)
     @ObservationIgnored private var waiting: [CheckedContinuation<CLLocation?, Never>] = []
-    @ObservationIgnored private var observing = false
+    @ObservationIgnored private var observing: Set<HKQuantityType> = []
     @ObservationIgnored private var lastPlace: CLLocation?
     @ObservationIgnored private var lastTry = Date.distantPast
     @ObservationIgnored private let saved = UserDefaults.standard
@@ -47,7 +48,7 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
             places.allowsBackgroundLocationUpdates = true
             places.startMonitoringSignificantLocationChanges()
         }
-        observeSteps()
+        observeHealth()
     }
 
     func askPermission() async {
@@ -59,13 +60,23 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
             while places.authorizationStatus == .notDetermined { try? await Task.sleep(for: .milliseconds(300)) }
             await answered()
         }
-        try? await health.requestAuthorization(toShare: [], read: [walked, climbed])
+        try? await health.requestAuthorization(toShare: [], read: heartIsOn ? [walked, climbed, heart] : [walked, climbed])
         await answered()
         if isOn("music") {
             _ = await MPMediaLibrary.requestAuthorization()
             _ = await MusicAuthorization.request() // the same permission, so this doesn't ask twice
         }
-        observeSteps()
+        observeHealth()
+    }
+
+    /// Off until you turn it on, and asked only then.
+    private var heartIsOn: Bool { saved.bool(forKey: "heart") }
+    func askHeart() async {
+        asking = true
+        try? await health.requestAuthorization(toShare: [], read: [heart])
+        asking = false
+        observeHealth()
+        await send(asked: true)
     }
 
     /// Asked only when you turn photos on. Everything else works without it.
@@ -81,14 +92,15 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
         repeat { try? await Task.sleep(for: .seconds(1)) } while UIApplication.shared.applicationState != .active
     }
 
-    private func observeSteps() {
-        guard !observing, HKHealthStore.isHealthDataAvailable() else { return }
-        observing = true
-        health.execute(HKObserverQuery(sampleType: walked, predicate: nil) { _, done, _ in
-            nonisolated(unsafe) let done = done
-            Task { @MainActor in await Sync.shared.send(); done() }
-        })
-        Task { try? await health.enableBackgroundDelivery(for: walked, frequency: .hourly) }
+    private func observeHealth() {
+        guard HKHealthStore.isHealthDataAvailable() else { return }
+        for type in heartIsOn ? [walked, heart] : [walked] where observing.insert(type).inserted {
+            health.execute(HKObserverQuery(sampleType: type, predicate: nil) { _, done, _ in
+                nonisolated(unsafe) let done = done
+                Task { @MainActor in await Sync.shared.send(); done() }
+            })
+            Task { try? await health.enableBackgroundDelivery(for: type, frequency: .hourly) }
+        }
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
@@ -162,7 +174,7 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
                 let report = Make.report(sent: parts.compactMap(\.sent), waiting: parts.filter { $0.sent == nil && isOn($0.key) }.map(\.name)) + " \(time)"
                 status = report
                 let takes = (try? JSONDecoder().decode(Answer.self, from: body))?.takes ?? []
-                let more = [await sendCountry(here, takes, r), await sendAccount(streamed, takes, r), await sendPhotos(takes, r, all: full)].compactMap(\.self)
+                let more = [await sendCountry(here, takes, r), await sendAccount(streamed, takes, r), await sendTopSong(takes, r), await sendHeart(takes, r, all: full), await sendPhotos(takes, r, all: full)].compactMap(\.self)
                 status = more.isEmpty ? report : report + ". " + more.joined(separator: " ")
             case 401: status = "The site didn't accept that token. Paste it again. \(time)"
             default: status = "The site answered \(code), \(time). " + String(decoding: body.prefix(200), as: UTF8.self)
@@ -282,6 +294,38 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
             guard !songs.isEmpty else { return nil }
             return await post(Extras(music: .init(at: Make.time(.now), account: songs)), like: r) ? nil : "Streamed songs will be sent next time."
         } catch { return "Apple Music didn't share the songs you've streamed (\(error)). If this keeps happening, check that MusicKit is on for this app." }
+    }
+
+    /// The song in your library that the Music app has counted the most plays for.
+    private func sendTopSong(_ takes: [String], _ r: URLRequest) async -> String? {
+        guard takes.contains("music.top"), isOn("music"), MPMediaLibrary.authorizationStatus() == .authorized else { return nil }
+        let songs = (MPMediaQuery.songs().items ?? []).filter { $0.mediaType == .music }
+        guard let top = Make.topSong(songs.map { ($0.title ?? "", $0.artist ?? "", $0.playCount) }) else { return nil }
+        return await post(Extras(music: .init(at: Make.time(.now), top: top)), like: r) ? nil : "Your most played song will be sent next time."
+    }
+
+    /// The latest reading and this year's highest. Last year's goes once, and again when you send everything.
+    private func sendHeart(_ takes: [String], _ r: URLRequest, all: Bool) async -> String? {
+        guard takes.contains("heart"), heartIsOn else { return nil }
+        let calendar = Calendar(identifier: .gregorian), now = Date.now, perMinute = HKUnit.count().unitDivided(by: .minute())
+        let year = calendar.component(.year, from: now), sentLast = saved.integer(forKey: "heartSentYear") == year && !all
+        func whole(_ q: HKQuantity?) -> Int? { q.map { Int($0.doubleValue(for: perMinute).rounded()) }.flatMap { (20...250).contains($0) ? $0 : nil } }
+        func highest(_ year: Int) async throws -> Extras.Heart.Peak? {
+            let from = calendar.date(from: DateComponents(year: year))!, to = calendar.date(from: DateComponents(year: year + 1))!
+            let ask = HKStatisticsQueryDescriptor(predicate: .quantitySample(type: heart, predicate: HKQuery.predicateForSamples(withStart: from, end: min(to, now), options: .strictStartDate)), options: .discreteMax)
+            do { return whole(try await ask.result(for: health)?.maximumQuantity()).map { .init(year: year, bpm: $0) } } catch let e as HKError where e.code == .errorNoData { return nil }
+        }
+        do {
+            var peaks = [try await highest(year)]
+            if !sentLast { peaks.append(try await highest(year - 1)) }
+            let newest = try await HKSampleQueryDescriptor(predicates: [.quantitySample(type: heart)], sortDescriptors: [SortDescriptor(\.endDate, order: .reverse)], limit: 1).result(for: health).first
+            let latest = newest.flatMap { s in s.endDate <= now ? whole((s as? HKDiscreteQuantitySample)?.mostRecentQuantity ?? s.quantity).map { Extras.Heart.Reading(at: Make.time(s.endDate), bpm: $0) } : nil }
+            let found = peaks.compactMap(\.self)
+            guard latest != nil || !found.isEmpty else { return "No heart rate yet. If you wear a watch, check Health in the Settings app." }
+            guard await post(Extras(heart: .init(at: Make.time(now), latest: latest, peaks: found)), like: r) else { return "Heart rate will be sent next time." }
+            saved.set(year, forKey: "heartSentYear")
+            return nil
+        } catch { return nil } // Health is locked while the phone is
     }
 
     private static let photoFile = URL.applicationSupportDirectory.appending(path: "photoplaces.json")

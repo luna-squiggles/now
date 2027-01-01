@@ -97,7 +97,7 @@
         const b = boxOf(a), rows = Math.max(2, Math.min(5, Math.floor(b.h / (b.w / 7) + .03))), pitch = Math.min(b.w / (7 - .16), b.h / (rows - .16)), s = pitch * .84, cols = Math.floor(b.w / pitch + .16); let left = T.total;
         for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { const k = left > 0 ? GREENS[(j * 7 + i) % 35] : 0; if (k) left--; const x = b.x + i * pitch, y = b.y + b.h - rows * pitch + (pitch - s) + j * pitch; p.bare(x, y, s, s, s * .26); p.box(now.mark, x, y, s, s, s * .26, [.16, .36, .56, .76, 1][k]); }
       });
-      return [stat('GitHub', n0(T.total)), a];
+      return [stat('GitHub commits', n0(T.total)), a];
     },
     css: `.w-code .art{flex:1;min-height:0;min-width:0}`,
   });
