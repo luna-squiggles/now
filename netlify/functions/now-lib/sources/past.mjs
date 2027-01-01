@@ -6,6 +6,7 @@ import { DAY, HOUR, MINUTE, addDays, grab } from '../util.mjs';
 const AT_ONCE = 6, LONGEST = 370; // days in one question
 const WET = 1; // mm of rain in a day: what weather services count as a wet day
 const keyOf = p => `${p.countryCode}|${p.city}`;
+const askOf = g => `${g.key}|${g.to}|rain`; // change the last word when asking for something new, or days just asked about wait six hours for it
 
 /** Days with no reading yet, as one stretch for each stay: [{ key, city, countryCode, from, to }] */
 export function gaps(days, state, { today, now }) {
@@ -17,7 +18,7 @@ export function gaps(days, state, { today, now }) {
     if (g && g.to === addDays(d, -1) && Date.parse(d) - Date.parse(g.from) < LONGEST * DAY) g.to = d;
     else { open.set(key, { key, city: p.city, countryCode: p.countryCode, from: d, to: d }); out.push(open.get(key)); }
   }
-  return out.filter(g => !(now - state?.tried?.[`${g.key}|${g.to}`] < 6 * HOUR)); // the newest days can take a while to be recorded
+  return out.filter(g => !(now - state?.tried?.[askOf(g)] < 6 * HOUR)); // the newest days can take a while to be recorded
 }
 
 export default {
@@ -41,7 +42,7 @@ export default {
         latitude: place.latitude, longitude: place.longitude, start_date: g.from, end_date: g.to, timezone: 'auto', daily: 'temperature_2m_max,temperature_2m_min,rain_sum',
       }));
       if (!answer) return; // no answer: ask again next time
-      next.tried[`${g.key}|${g.to}`] = ctx.now;
+      next.tried[askOf(g)] = ctx.now;
       const d = answer.daily, read = {};
       d?.time?.forEach((date, i) => {
         const high = d.temperature_2m_max?.[i], low = d.temperature_2m_min?.[i], rain = d.rain_sum?.[i];

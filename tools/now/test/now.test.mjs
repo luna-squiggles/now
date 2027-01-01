@@ -981,6 +981,7 @@ test('rainy days: never half a count, and rain is added to what an older version
   const state = (...temps) => ({ places: { 'JP|Osaka': { found: true }, 'NO|Nowhere': { found: false, at: 5 } }, temps: { 'JP|Osaka': Object.fromEntries(temps) } });
   const old = state(['2026-06-01', [20, 10]], ['2026-06-02', [20, 10, 4]]), full = state(['2026-06-01', [20, 10, 2]], ['2026-06-02', [20, 10, 4]]);
   const ctx = { today: '2026-12-31', now: 10 };
+  old.tried = { 'JP|Osaka|2026-06-01': 9 }; // asked a moment ago, before rain was wanted
   assert.deepEqual(gaps(days, old, ctx).map(g => [g.key, g.from, g.to]), [['JP|Osaka', '2026-06-01', '2026-06-01']]);
   assert.deepEqual([rainyDays(old, days, 2026, ctx.today), rainyDays(full, days, 2026, ctx.today), rainyDays(null, {}, 2026, ctx.today)], [null, 2, null]);
   assert.equal(rainyDays(old, days, 2026, '2026-06-05'), 1); // the newest days may not be recorded yet
