@@ -4,7 +4,7 @@
 // includes private work, as counts only, if you've turned that on in your profile. With
 // GITHUB_TOKEN it asks GitHub's API for the same calendar, which is less likely to change.
 import { everyDay, yearOf } from '../daily.mjs';
-import { DAY, HOUR, addDays, grab, localDate } from '../util.mjs';
+import { DAY, MINUTE, addDays, grab, localDate } from '../util.mjs';
 
 const user = env => (/^[a-z\d](?:[a-z\d-]{0,38})$/i.test(env.GITHUB_USERNAME ?? '') ? env.GITHUB_USERNAME : null);
 
@@ -38,7 +38,7 @@ async function fetchDays(ctx, login, year) {
 export default {
   key: 'code',
   version: 1,
-  due: (state, { now, env }) => !!user(env) && (state?.user !== user(env) || now - state.triedAt > HOUR),
+  due: (state, { now, env }) => !!user(env) && (state?.user !== user(env) || now - state.triedAt > 15 * MINUTE),
   async refresh(state, ctx) {
     const login = user(ctx.env), old = state?.user === login ? state : { user: login };
     const latest = await fetchDays(ctx, login);

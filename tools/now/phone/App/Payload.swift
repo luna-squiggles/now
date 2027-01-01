@@ -35,8 +35,10 @@ struct Payload: Codable, Equatable {
 struct Extras: Codable, Equatable {
     struct Photos: Codable, Equatable { var replace: Bool?; var days: [Payload.Photo] }
     /// What your account played last, newest first. Apple gives the order but not when.
-    struct Music: Codable, Equatable { var at: String; var account: [Payload.Song]?; var top: Top? }
+    struct Music: Codable, Equatable { var at: String; var account: [Payload.Song]?; var year: Year? }
     struct Top: Codable, Equatable { var track, artist: String; var plays: Int }
+    /// What was played most in one year.
+    struct Year: Codable, Equatable { var year: Int; var song: Top?; var artists: [Payload.Artist] }
     /// The latest reading, and the highest of each year. No other readings are sent.
     struct Heart: Codable, Equatable {
         struct Reading: Codable, Equatable { var at: String; var bpm: Int }
@@ -128,12 +130,15 @@ enum Make {
 /// each song in your library has been played, and which songs are new at the front of the list your
 /// account played last. Starts at the first look: nothing before that is counted.
 struct Listening: Codable, Equatable {
-    struct Song { var id: UInt64, plays: Int, seconds: Double, last: Date? }
+    struct Song { var id: UInt64, plays: Int, seconds: Double, last: Date?, store = "", track = "", artist = "" }
+    /// Plays of one song this year, counted both ways. Most are in both, so the larger counts, never the sum.
+    struct Played: Codable, Equatable { var track, artist: String; var library = 0, account = 0; var plays: Int { max(library, account) } }
 
     var since: Date
     var plays: [UInt64: Int]
     var minutes: [String: Double] = [:]
     var account: Account?
+    var year: Int?, played: [String: Played]? // since version 1.4
 
     init(first songs: [Song], now: Date) {
         since = now
@@ -146,10 +151,26 @@ struct Listening: Codable, Equatable {
             defer { plays[s.id] = s.plays }
             // A song that's new here could have been played before counting began, so it only sets a start.
             guard let before = plays[s.id], s.plays > before, let last = s.last, last >= since, last <= now else { continue }
+            count(s.store.isEmpty ? "library \(s.id)" : s.store, s.track, s.artist, year: Self.year(last, zone), \.library, s.plays - before)
             let day = Make.date(last, zone)
             minutes[day] = min(1440, minutes[day, default: 0] + Double(s.plays - before) * s.seconds / 60)
         }
         minutes = Self.latest(minutes, zone, now)
+    }
+
+    private static func year(_ d: Date, _ zone: TimeZone) -> Int { Int(Make.date(d, zone).prefix(4))! }
+
+    private mutating func count(_ key: String, _ track: String, _ artist: String, year y: Int, _ way: WritableKeyPath<Played, Int>, _ n: Int) {
+        guard !track.isEmpty, !artist.isEmpty, y >= year ?? y else { return }
+        if y != year { (year, played) = (y, [:]) } // a new year starts from nothing
+        played![key, default: .init(track: String(track.prefix(200)), artist: String(artist.prefix(200)))][keyPath: way] += n
+    }
+
+    /// This year's most played, once anything has been played twice: before that there's no "most".
+    func most(_ zone: TimeZone, now: Date) -> Extras.Year? {
+        guard let year, year == Self.year(now, zone), let all = played?.values else { return nil }
+        let song = Make.topSong(all.map { ($0.track, $0.artist, $0.plays) }), artists = Make.topArtists(all.map { ($0.artist, $0.plays) }).filter { $0.plays > 1 }
+        return artists.isEmpty ? nil : .init(year: year, song: song.flatMap { $0.plays > 1 ? $0 : nil }, artists: artists)
     }
 
     private static func latest(_ days: [String: Double], _ zone: TimeZone, _ now: Date) -> [String: Double] {
@@ -164,7 +185,7 @@ struct Listening: Codable, Equatable {
     /// between two looks. Skipped songs would count in full, except that no look adds more than the
     /// time that has passed since the last.
     struct Account: Codable, Equatable {
-        struct Song: Equatable { var id: String, seconds: Double }
+        struct Song: Equatable { var id: String, seconds: Double, track = "", artist = "" }
         var at: Date
         var songs: [String]
         var minutes: [String: Double] = [:]
@@ -181,13 +202,14 @@ struct Listening: Codable, Equatable {
             return Set(now).isDisjoint(with: old) ? now.count : nil
         }
 
-        mutating func look(_ list: [Song], zone: TimeZone, now: Date) {
-            guard now > at, !list.isEmpty else { return }
+        /// Returns the songs that are new since the last look.
+        mutating func look(_ list: [Song], zone: TimeZone, now: Date) -> [Song] {
+            guard now > at, !list.isEmpty else { return [] }
             guard let n = Self.new(list.map(\.id), since: songs) else {
                 // Apple sometimes answers with an old list. Wait for a good one, but not for ever.
                 odd += 1
                 if odd > 3 { (at, songs, odd) = (now, list.map(\.id), 0) }
-                return
+                return []
             }
             let passed = now.timeIntervalSince(at), heard = min(list.prefix(n).reduce(0) { $0 + $1.seconds }, passed)
             // Nobody knows when in between, so it's shared evenly over the days.
@@ -200,12 +222,14 @@ struct Listening: Codable, Equatable {
             }
             minutes = Listening.latest(minutes, zone, now).mapValues { min(1440, $0) }
             (at, songs, odd) = (now, list.map(\.id), 0)
+            return Array(list.prefix(n))
         }
     }
 
     mutating func look(account list: [Account.Song], zone: TimeZone, now: Date) {
         guard !list.isEmpty else { return }
-        if account == nil { account = Account(first: list, now: now) } else { account!.look(list, zone: zone, now: now) }
+        guard account != nil else { account = Account(first: list, now: now); return }
+        for s in account!.look(list, zone: zone, now: now) { count(s.id, s.track, s.artist, year: Self.year(now, zone), \.account, 1) }
     }
 
     func payload(_ zone: TimeZone) -> Payload.Listened {

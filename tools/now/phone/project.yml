@@ -6,8 +6,8 @@ configFiles: { Debug: Shared.xcconfig, Release: Shared.xcconfig }
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "1.3"
-    CURRENT_PROJECT_VERSION: "4"
+    MARKETING_VERSION: "1.4"
+    CURRENT_PROJECT_VERSION: "5"
     CODE_SIGN_STYLE: Automatic
     TARGETED_DEVICE_FAMILY: "1"
     SWIFT_EMIT_LOC_STRINGS: NO

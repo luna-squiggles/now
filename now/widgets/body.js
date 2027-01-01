@@ -119,11 +119,11 @@
   }
   /* The top half of one, standing on the bottom of a box */
   function rising(p, b, months, art) { const R = Math.min(b.w / 2, b.h), g = p.x; if (R < 12) return; g.save(); g.beginPath(); g.rect(b.x, b.y, b.w, b.h); g.clip(); record(p, b.x + b.w / 2, b.y + b.h, R, months, art); g.restore(); }
-  /* The last song played is only true now. The artists are from all time, so they say so */
+  /* The last song played is only true now. So are the top artists, which are this year's */
   const song = c => { const M = c.live ? c.data.music : null, title = str(M?.track, 120); return title ? { title, by: str(M.artist, 60), href: now.safe(M.url, 'music'), art: now.safe(M.artworkUrl, 'art') } : null; };
   now.widget({
     id: 'music', shows: 'music', sizes: { any: ['2x1'], 2: ['2x1', '1x1'] }, stain: 3,
-    read: c => { const T = num(c.totals.music?.total) >= .5 ? c.totals.music : null, S = song(c), artists = list(c.data.music?.topArtists).map(a => str(a?.name, 80)).filter(Boolean); return T || artists.length || S ? { T, song: S, artists } : null; },
+    read: c => { const T = num(c.totals.music?.total) >= .5 ? c.totals.music : null, S = song(c), artists = list(c.live ? c.data.music?.topArtists : []).map(a => str(a?.name, 80)).filter(Boolean); return T || artists.length || S ? { T, song: S, artists } : null; },
     draw({ T, song: S, artists }, c) {
       const months = T ? monthsOf(T).filter(v => v > 0) : [], art = S?.art ? now.photo(S.art) : null, pic = el('div', 'disc'), wide = c.w > 1;
       c.paint(p => { const b = now.boxOf(pic); if (!wide) return rising(p, b, months, art); const R = Math.min(b.w, b.h) / 2; record(p, b.x + b.w - R, b.y + b.h / 2, R, months, art); });
@@ -179,7 +179,7 @@
     css: beside('heart'), cases: { now: { at: 61, peak: null }, both: { at: 104, peak: 199 }, peak: { at: null, peak: 199 } },
   });
 
-  /* ---------- Most played: a tape that's been played until it came out. It's from all time, like the top artists, so it doesn't give a number ---------- */
+  /* ---------- Most played: a tape that's been played until it came out. This year's, as counted by the phone ---------- */
   const cassette = (p, x, y, w) => { // its top left
     const h = w * .62, g = p.x, hole = (k, r) => { g.beginPath(); g.arc(x + w * k, y + h * .5, r, 0, TAU); g.fill(); };
     erase(p); g.beginPath(); g.roundRect(x - 2, y - 2, w + 4, h + 4, w * .08); g.fill(); p.ink(now.mark, 1); g.beginPath(); g.roundRect(x, y, w, h, w * .07); g.fill();
@@ -188,7 +188,7 @@
     g.beginPath(); g.moveTo(x + w * .27, y + h); g.lineTo(x + w * .31, y + h * .8); g.lineTo(x + w * .69, y + h * .8); g.lineTo(x + w * .73, y + h); g.lineTo(x + w * .69, y + h); g.lineTo(x + w * .66, y + h * .855); g.lineTo(x + w * .34, y + h * .855); g.lineTo(x + w * .31, y + h); g.closePath(); g.fill();
   };
   now.widgets(c => {
-    const S = c.data.music?.topSong, title = str(S?.track, 120), long = title.length > 26;
+    const S = c.live ? c.data.music?.topSong : null, title = str(S?.track, 120), long = title.length > 26;
     return [{
       id: 'song', shows: 'music', sizes: { any: ['2x1'], 2: long ? ['2x1'] : ['2x1', '1x1'] }, stain: 4, // a title needs the width
       read: () => title ? { title, by: str(S.artist, 60) } : null,

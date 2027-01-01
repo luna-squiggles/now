@@ -706,7 +706,10 @@ async function start() {
     if (started !== !!f) { started = !!f; return remake(); }
     if (!f) { if (set(s, s.textContent.replace(/\d\d:\d\d/, clock()))) again([s]); return; }
     const c = $('.left'), [, a, b] = c.children; if (set(a, span(f.left)) | set(b, `${span(f.gone)} flown`)) again([c]); }, 3e4); let started = !!flying();
-  setInterval(async () => { if (document.hidden || data.sample) return; const was = JSON.stringify(data); await read(); if (asked && !year) return; if (JSON.stringify(data) !== was) still(remake); }, 6e5);
+  /* Every two minutes, and on coming back to the tab. The time the data was put together changes each time, so it doesn't count as news */
+  const news = () => JSON.stringify({ ...data, updatedAt: 0 }); let checked = Date.now(), checking = false;
+  const check = async () => { if (document.hidden || data.sample || checking) return; checking = true; checked = Date.now(); const was = news(); try { await read(); } finally { checking = false; } if (asked && !year) return; if (news() !== was) still(() => { const y = scrollY; remake(); if (scrollY !== y) scrollTo({ top: y, behavior: 'instant' }); }); };
+  setInterval(check, 12e4); document.addEventListener('visibilitychange', () => { if (Date.now() - checked > 3e4) check(); });
 }
 /* Each widget file adds itself to a list, so one that fails to load or run never takes the page with it */
 const join = f => { try { f(now); } catch (e) { console.error('A widget file stopped:', e); } };

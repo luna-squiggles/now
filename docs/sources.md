@@ -45,7 +45,7 @@ A paid Apple developer account is best. With a free one the app stops after 7 da
 
 Don't swipe the app away in the app switcher: iOS stops waking it until you open it again. When you update it, install over the top rather than deleting it first, or it loses its count of music.
 
-Top artists and the most played song use the Music app's own play counts, for songs in your library, since you added them.
+Top artists and the most played song are this year's. The phone app counts each new play from when it's first opened, and shows nothing until something has been played twice.
 
 A rainy day is one with at least 1 mm of rain in a town you were in. The count appears once every day but the last week has been looked up.
 
@@ -67,7 +67,7 @@ Needs Node 22.13 or later, and Apple's command line tools (`xcode-select --insta
 
    For Granola, do the same with `-a granola` and an API key from its settings.
 
-3. See what it would send, then install it. It runs every half hour.
+3. See what it would send, then install it. It runs every ten minutes.
 
        node tools/now/mac/sync.mjs --dry-run
        tools/now/mac/install.sh

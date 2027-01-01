@@ -35,7 +35,7 @@ import emails from './sources/emails.mjs';
 
 export const SOURCES = [location, days, photos, steps, flights, weather, music, films, meetings, writing, code, tabs, climbed, dictated, claude, past, whatsapp, emails, heart];
 // Newer things this version accepts, so an up-to-date sender never sends them to an older site.
-const TAKES = ['meetings.months', 'photos', 'music.account', 'music.months', 'location.country', 'whatsapp', 'emails', 'heart', 'music.top'];
+const TAKES = ['meetings.months', 'photos', 'music.account', 'music.months', 'location.country', 'whatsapp', 'emails', 'heart', 'music.year'];
 const MAX_BYTES = 512 * 1024;
 
 /** The time zone the page counts days in: wherever the phone last was, else the last landing. */
@@ -112,13 +112,13 @@ export async function handleData(request, deps) {
   if (!['GET', 'HEAD'].includes(request.method)) return reply(405, { error: 'GET only' }, { allow: 'GET, HEAD' });
   try {
     const data = await build(deps);
-    // Kept for two minutes, or until the flight in the air is due, whichever is sooner.
+    // Kept for a minute, or until the flight in the air is due, whichever is sooner.
     const flying = data.flights?.current;
     const left = flying ? Math.floor((Date.parse(flying.arrivesAt) - deps.now) / 1000) : Infinity;
-    const ttl = Math.max(0, Math.min(120, left));
+    const ttl = Math.max(0, Math.min(60, left));
     return reply(200, data, {
-      'cache-control': `public, max-age=${Math.min(60, ttl)}`,
-      'netlify-cdn-cache-control': `public, durable, max-age=${ttl}${flying ? '' : ', stale-while-revalidate=600'}`,
+      'cache-control': `public, max-age=${Math.min(30, ttl)}`,
+      'netlify-cdn-cache-control': `public, durable, max-age=${ttl}${flying ? '' : ', stale-while-revalidate=60'}`,
     });
   } catch (e) {
     console.error(`now: could not build the page data (${e.name})`);

@@ -174,7 +174,7 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
                 let report = Make.report(sent: parts.compactMap(\.sent), waiting: parts.filter { $0.sent == nil && isOn($0.key) }.map(\.name)) + " \(time)"
                 status = report
                 let takes = (try? JSONDecoder().decode(Answer.self, from: body))?.takes ?? []
-                let more = [await sendCountry(here, takes, r), await sendAccount(streamed, takes, r), await sendTopSong(takes, r), await sendHeart(takes, r, all: full), await sendPhotos(takes, r, all: full)].compactMap(\.self)
+                let more = [await sendCountry(here, takes, r), await sendAccount(streamed, takes, r), await sendMost(takes, r), await sendHeart(takes, r, all: full), await sendPhotos(takes, r, all: full)].compactMap(\.self)
                 status = more.isEmpty ? report : report + ". " + more.joined(separator: " ")
             case 401: status = "The site didn't accept that token. Paste it again. \(time)"
             default: status = "The site answered \(code), \(time). " + String(decoding: body.prefix(200), as: UTF8.self)
@@ -296,12 +296,10 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
         } catch { return "Apple Music didn't share the songs you've streamed (\(error)). If this keeps happening, check that MusicKit is on for this app." }
     }
 
-    /// The song in your library that the Music app has counted the most plays for.
-    private func sendTopSong(_ takes: [String], _ r: URLRequest) async -> String? {
-        guard takes.contains("music.top"), isOn("music"), MPMediaLibrary.authorizationStatus() == .authorized else { return nil }
-        let songs = (MPMediaQuery.songs().items ?? []).filter { $0.mediaType == .music }
-        guard let top = Make.topSong(songs.map { ($0.title ?? "", $0.artist ?? "", $0.playCount) }) else { return nil }
-        return await post(Extras(music: .init(at: Make.time(.now), top: top)), like: r) ? nil : "Your most played song will be sent next time."
+    /// This year's most played song and artists, from the count kept on this phone.
+    private func sendMost(_ takes: [String], _ r: URLRequest) async -> String? {
+        guard takes.contains("music.year"), isOn("music"), let most = try? JSONDecoder().decode(Listening.self, from: Data(contentsOf: Self.tally)).most(.current, now: .now) else { return nil }
+        return await post(Extras(music: .init(at: Make.time(.now), year: most)), like: r) ? nil : "Your most played song will be sent next time."
     }
 
     /// The latest reading and this year's highest. Last year's goes once, and again when you send everything.
@@ -376,11 +374,13 @@ final class Sync: NSObject, @preconcurrency CLLocationManagerDelegate {
         return out
     }
 
-    /// Kept in a file on this phone: song numbers and play counts, no names.
+    /// Kept in a file on this phone: song numbers and play counts, and the names of songs played this year.
+    private static let tally = URL.applicationSupportDirectory.appending(path: "listening.json")
     private func listened(_ library: [MPMediaItem], _ streamed: [Track]) -> Payload.Listened? {
-        let file = URL.applicationSupportDirectory.appending(path: "listening.json")
-        let songs = library.map { Listening.Song(id: $0.persistentID, plays: $0.playCount, seconds: $0.playbackDuration, last: $0.lastPlayedDate) }
-        let list = streamed.compactMap { t -> Listening.Account.Song? in if case .song(let s) = t { .init(id: s.id.rawValue, seconds: s.duration ?? 0) } else { nil } }
+        let file = Self.tally
+        let songs = library.map { Listening.Song(id: $0.persistentID, plays: $0.playCount, seconds: $0.playbackDuration, last: $0.lastPlayedDate,
+            store: $0.playbackStoreID == "0" ? "" : $0.playbackStoreID, track: $0.mediaType == .music ? $0.title ?? "" : "", artist: $0.artist ?? "") }
+        let list = streamed.compactMap { t -> Listening.Account.Song? in if case .song(let s) = t { .init(id: s.id.rawValue, seconds: s.duration ?? 0, track: s.title, artist: s.artistName) } else { nil } }
         guard !songs.isEmpty || !list.isEmpty else { return nil }
         var tally: Listening
         if let old = try? JSONDecoder().decode(Listening.self, from: Data(contentsOf: file)) {

@@ -685,7 +685,7 @@ test('meetings: what an older version stored is kept, and past months never shri
   await s.ok({ meetings: { ...p, months: [{ month: '2026-12', count: 0, hours: 0 }] } }, now); // a calendar that has forgotten
   assert.deepEqual([(await total()).total, (await total()).months[11]], [60, 6]);
   for (const bad of [{ month: '2026-13', count: 1, hours: 1 }, { month: '2026-12', count: 1, hours: 1, title: 'SECRET' }, { month: '2026-12-04', count: 1, hours: 1 }]) assert.equal((await s.send({ meetings: { ...p, months: [bad] } }, now)).status, 400);
-  assert.deepEqual((await s.send({ meetings: p }, now)).takes, ['meetings.months', 'photos', 'music.account', 'music.months', 'location.country', 'whatsapp', 'emails', 'heart', 'music.top']);
+  assert.deepEqual((await s.send({ meetings: p }, now)).takes, ['meetings.months', 'photos', 'music.account', 'music.months', 'location.country', 'whatsapp', 'emails', 'heart', 'music.year']);
   const late = site(); // an autumn start: the months it has, and since when
   await late.ok({ meetings: { ...p, months: [{ month: '2026-11', count: 2, hours: 1 }, { month: '2026-12', count: 3, hours: 1.25 }] } }, now);
   const t = (await late.see(now)).years[2026].totals.meetings;
@@ -1002,12 +1002,18 @@ test('heart rate: the latest only while it is recent, and the year’s highest',
   assert.ok(!JSON.stringify(await off.see(now)).includes('150'));
 });
 
-test('most-played song: kept beside the rest of the music', async () => {
-  const s = site(), at = '2027-01-10T12:00:00Z', later = '2027-01-10T13:00:00Z';
-  await s.ok({ music: { ...songs, at } }, at);
-  assert.equal((await s.see(at)).music.topSong, null);
-  await s.ok({ music: { at, top: { track: 'Kiln', artist: 'Nobody', plays: 40 } } }, at);
+test('most played: this year’s only, kept beside the rest of the music', async () => {
+  const s = site(), at = '2026-12-31T12:00:00Z', later = '2027-01-10T13:00:00Z';
+  const most = (year, track, plays) => ({ year, song: { track, artist: 'Nobody', plays }, artists: [{ name: 'Nobody', plays }] });
+  await s.ok({ music: { ...songs, at, recent: [] } }, at);
+  assert.deepEqual([(await s.see(at)).music.topSong, (await s.see(at)).music.topArtists], [null, []]); // the phone's all-time artists aren't shown
+  await s.ok({ music: { at, year: most(2026, 'Kiln', 40) } }, at);
+  assert.deepEqual((await s.see(at)).music.topSong, { track: 'Kiln', artist: 'Nobody', plays: 40 });
   await s.ok({ music: { ...songs, at: later } }, later);
-  assert.deepEqual((await s.see(later)).music.topSong, { track: 'Kiln', artist: 'Nobody', plays: 40 });
-  assert.equal((await s.send({ music: { at: later, top: { track: 'Kiln', artist: 'Nobody', plays: 40, album: 'x' } } }, later)).status, 400);
+  assert.equal((await s.see(later)).music.topSong, null); // last year's isn't this year's
+  await s.ok({ music: { at: later, year: most(2027, 'Glaze', 2) } }, later);
+  const { topSong, topArtists } = (await s.see(later)).music;
+  assert.deepEqual([topSong, topArtists], [{ track: 'Glaze', artist: 'Nobody', plays: 2 }, [{ name: 'Nobody', plays: 2 }]]);
+  for (const year of [most(2029, 'Kiln', 4), { ...most(2027, 'Kiln', 4), album: 'x' }, { year: 2027, song: null }])
+    assert.equal((await s.send({ music: { at: later, year } }, later)).status, 400);
 });

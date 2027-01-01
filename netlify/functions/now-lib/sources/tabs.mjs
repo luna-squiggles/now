@@ -8,6 +8,6 @@ export default {
     const at = past(p.at, now, 'tabs.at', DAY);
     return state && at <= state.at ? state : { ...p, at };
   },
-  // The computer reports every half hour, so after two hours it's asleep or off.
+  // The computer reports every ten minutes, so after two hours it's asleep or off.
   block: (state, { now }) => (state?.open != null && now - state.at < 2 * HOUR ? { open: state.open, updatedAt: localDate(state.at, state.timezone) } : null),
 };

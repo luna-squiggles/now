@@ -2,7 +2,7 @@
 // the year's count doesn't fall as old entries drop off the end of the feed.
 import { yearOf } from '../daily.mjs';
 import { decode, readFeed } from '../rss.mjs';
-import { HOUR, date, grab, list, maybe, number, object, text } from '../util.mjs';
+import { MINUTE, date, grab, list, maybe, number, object, text } from '../util.mjs';
 
 /** Diary entries in a feed: lists, and reviews with no watched date, are left out. */
 export function readFilms(xml) {
@@ -47,7 +47,7 @@ export default {
     hand: list((v, w) => object(v, { title: text(200), year: maybe(number(1870, 2200, true)), watchedOn: date, rating: maybe(number(0.5, 5)) }, w), 1000)(payload, 'films'),
   }),
 
-  due: (state, { now, env }) => !!username(env) && (state?.user !== username(env) || now - state.triedAt > HOUR),
+  due: (state, { now, env }) => !!username(env) && (state?.user !== username(env) || now - state.triedAt > 15 * MINUTE),
   async refresh(state, ctx) {
     const user = username(ctx.env);
     const old = state?.user === user ? state.films : [];

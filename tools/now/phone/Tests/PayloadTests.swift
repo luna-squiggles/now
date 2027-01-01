@@ -217,7 +217,29 @@ private func when(_ s: String) -> Date { try! Date(s, strategy: .iso8601) }
 
 @Test func extrasSayOnlyWhatTheyHold() throws {
     let keys = { (e: Extras) in try JSONSerialization.jsonObject(with: JSONEncoder().encode(e)) as! [String: [String: Any]] }
-    #expect(try keys(Extras(music: .init(at: "x", top: .init(track: "a", artist: "b", plays: 1))))["music"]!.keys.sorted() == ["at", "top"])
+    #expect(try keys(Extras(music: .init(at: "x", year: .init(year: 2027, song: nil, artists: []))))["music"]!.keys.sorted() == ["at", "year"])
     #expect(try keys(Extras(music: .init(at: "x", account: [])))["music"]!.keys.sorted() == ["account", "at"])
     #expect(try keys(Extras(heart: .init(at: "x", latest: nil, peaks: [.init(year: 2027, bpm: 150)])))["heart"]!.keys.sorted() == ["at", "peaks"])
+}
+
+@Test func mostPlayedIsThisYearsOnly() throws {
+    func song(_ id: UInt64, _ plays: Int, _ last: String, store: String = "") -> Listening.Song { .init(id: id, plays: plays, seconds: 240, last: when(last), store: store, track: "T\(id)", artist: "A\(id)") }
+    func list(_ ids: [String]) -> [Listening.Account.Song] { ids.map { .init(id: $0, seconds: 240, track: "T\($0)", artist: "A\($0)") } }
+    var l = Listening(first: [song(1, 90, "2026-12-30T10:00:00Z"), song(2, 3, "2026-12-30T10:00:00Z", store: "2")], now: when("2026-12-31T00:00:00Z"))
+    l.look([song(1, 95, "2026-12-31T10:00:00Z")], zone: utc, now: when("2026-12-31T12:00:00Z"))
+    #expect(l.most(utc, now: when("2026-12-31T12:00:00Z"))?.song == .init(track: "T1", artist: "A1", plays: 5)) // not ninety-five
+    let now = when("2027-01-02T12:00:00Z")
+    #expect(l.most(utc, now: now) == nil) // nothing yet this year
+    l.look([song(2, 4, "2027-01-01T10:00:00Z", store: "2")], zone: utc, now: when("2027-01-01T12:00:00Z"))
+    #expect(l.most(utc, now: now) == nil) // one play isn't a "most"
+    l.look(account: list(["9"]), zone: utc, now: when("2027-01-01T12:00:00Z"))
+    l.look(account: list(["2", "9"]), zone: utc, now: when("2027-01-01T13:00:00Z")) // the same play, seen the other way
+    #expect(l.most(utc, now: now) == nil)
+    l.look([song(2, 6, "2027-01-02T10:00:00Z", store: "2")], zone: utc, now: now)
+    #expect(l.most(utc, now: now) == .init(year: 2027, song: .init(track: "T2", artist: "A2", plays: 3), artists: [.init(name: "A2", plays: 3)]))
+    #expect(try JSONDecoder().decode(Listening.self, from: JSONEncoder().encode(l)) == l)
+    // What version 1.3 saved still opens.
+    let saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(l)) as! [String: Any]
+    let old = try JSONDecoder().decode(Listening.self, from: JSONSerialization.data(withJSONObject: saved.filter { !["year", "played"].contains($0.key) }))
+    #expect(old.most(utc, now: now) == nil && old.plays == l.plays)
 }

@@ -59,11 +59,15 @@ function fromRecord(payload, state, now) {
   return { ...blank, ...state, months: { ...state?.months, ...Object.fromEntries(p.months.map(m => [m.month, m.hours])) } };
 }
 
-// The song in your library you've played most, counted by the Music app since you added it.
-function fromTop(payload, state, now) {
-  const p = object(payload, { at: instant, top: (v, w) => object(v, { track: song.track, artist: song.artist, plays: number(1, 1e6, true) }, w) }, 'music');
-  const at = past(p.at, now, 'music.at', 40 * DAY);
-  return state?.top && at <= state.top.at ? state : { ...blank, ...state, top: { at, ...p.top } };
+// What you've played most in one year, counted by the phone play by play. Each year is kept apart.
+function fromYear(payload, state, now) {
+  const p = object(payload, { at: instant, year: (v, w) => object(v, {
+    year: number(2000, 2100, true), song: maybe((x, y) => object(x, { track: song.track, artist: song.artist, plays: number(1, 1e6, true) }, y)),
+    artists: list((x, y) => object(x, { name: text(200), plays: number(1, 1e6, true) }, y), 20),
+  }, w) }, 'music');
+  const at = past(p.at, now, 'music.at', 40 * DAY), { year, ...most } = p.year;
+  if (year > new Date(now + DAY).getUTCFullYear()) throw new Bad('music.year: a year in the future');
+  return at <= state?.most?.[year]?.at ? state : { ...blank, ...state, most: { ...state?.most, [year]: { at, ...most } } };
 }
 
 const blank = { at: 0, playing: false, recent: [], topArtists: [], links: {} };
@@ -100,7 +104,7 @@ export default {
   key: 'music',
 
   accept(payload, state, { now }) {
-    if (payload && typeof payload === 'object' && 'top' in payload) return fromTop(payload, state, now);
+    if (payload && typeof payload === 'object' && 'year' in payload) return fromYear(payload, state, now);
     if (payload && typeof payload === 'object' && 'account' in payload) return fromAccount(payload, state, now);
     if (payload && typeof payload === 'object' && 'months' in payload) return fromRecord(payload, state, now);
     const p = object(payload, {
@@ -117,7 +121,7 @@ export default {
       ...(state?.recent ?? []), // songs outside the library are only seen while they play, so keep them
     ].sort((a, b) => b.playedAt - a.playedAt);
     const recent = heard.filter((r, i) => heard.findIndex(x => same(x, r)) === i).slice(0, 10);
-    return { at, playing: !!p.playing, recent, topArtists: p.topArtists, links: state?.links ?? {}, listened: tally(p.listened, state?.listened, localDate(now + DAY, 'UTC')), ...(state?.account && { account: state.account }), ...(state?.top && { top: state.top }), ...(state?.months && { months: state.months }) };
+    return { at, playing: !!p.playing, recent, topArtists: p.topArtists, links: state?.links ?? {}, listened: tally(p.listened, state?.listened, localDate(now + DAY, 'UTC')), ...(state?.account && { account: state.account }), ...(state?.most && { most: state.most }), ...(state?.months && { months: state.months }) };
   },
 
   due: (state, { now }) => !!state && together(state, now).some(r => r.storeId && !(r.storeId in state.links)),
@@ -146,6 +150,7 @@ export default {
       artworkUrl: state.links[r.storeId]?.artworkUrl ?? null, url: state.links[r.storeId]?.url ?? null,
     }));
     if (!recent.length) return null;
-    return { nowPlaying: state.playing && now - state.at < 10 * MINUTE, ...recent[0], recent, topArtists: state.topArtists, topSong: state.top ?? null, hours: hours(state, today) };
+    const most = state.most?.[today.slice(0, 4)]; // this year's only: the phone's all-time counts aren't shown
+    return { nowPlaying: state.playing && now - state.at < 10 * MINUTE, ...recent[0], recent, topArtists: most?.artists ?? [], topSong: most?.song ?? null, hours: hours(state, today) };
   },
 };

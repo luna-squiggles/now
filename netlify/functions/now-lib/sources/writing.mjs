@@ -3,7 +3,7 @@
 // The posts themselves never are.
 import { yearOf } from '../daily.mjs';
 import { countWords, decode, readFeed } from '../rss.mjs';
-import { HOUR, grab } from '../util.mjs';
+import { MINUTE, grab } from '../util.mjs';
 
 const feedOf = env => { try { const u = new URL(env.WRITING_FEED); return u.protocol === 'https:' ? u.href : null; } catch { return null; } };
 
@@ -50,7 +50,7 @@ function words(counted, today, now) {
 export default {
   key: 'writing',
   version: 2,
-  due: (state, { now, env }) => !!feedOf(env) && (state?.feed !== feedOf(env) || now - state.triedAt > HOUR),
+  due: (state, { now, env }) => !!feedOf(env) && (state?.feed !== feedOf(env) || now - state.triedAt > 15 * MINUTE),
   async refresh(state, ctx) {
     const feed = feedOf(ctx.env), old = state?.feed === feed ? state : null, xml = await grab(ctx, feed, 'text');
     const { publication, posts } = xml ? readPosts(xml) : { posts: [] };

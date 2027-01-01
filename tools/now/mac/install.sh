@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Run this yourself, once: builds NowSync, puts it in ~/Applications and runs it every half hour.
+# Run this yourself, once: builds NowSync, puts it in ~/Applications and runs it every ten minutes.
 # To remove it: tools/now/mac/install.sh --remove
 set -e
 here=${0:A:h}; app=~/Applications/NowSync.app; agent=~/Library/LaunchAgents/now-page.sync.plist
@@ -14,7 +14,7 @@ cat > $agent <<P
 <plist version="1.0"><dict>
 <key>Label</key><string>now-page.sync</string>
 <key>ProgramArguments</key><array><string>$app/Contents/MacOS/NowSync</string></array>
-<key>StartInterval</key><integer>1800</integer>
+<key>StartInterval</key><integer>600</integer>
 <key>RunAtLoad</key><true/>
 <key>StandardOutPath</key><string>$HOME/Library/Logs/NowSync.log</string>
 <key>StandardErrorPath</key><string>$HOME/Library/Logs/NowSync.log</string>
